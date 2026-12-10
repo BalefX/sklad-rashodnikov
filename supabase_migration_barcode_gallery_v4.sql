@@ -19,6 +19,9 @@ create policy "app add product photos"
 grant select, insert on public.product_photos to anon, authenticated;
 grant usage, select on sequence public.product_photos_id_seq to anon, authenticated;
 
+-- Article/part number is descriptive and may repeat across different barcodes.
+drop index if exists public.products_article_unique;
+
 -- Only an exact barcode may merge an incoming item into an existing card.
 -- OCR text and part numbers are never used to merge products.
 create or replace function public.add_stock_product(
