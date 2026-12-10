@@ -1,0 +1,88 @@
+package ru.sklad.rashodnikov
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.URLEncoder
+
+private const val BASE_URL = "https://fzgqqyzgoubrhwfezxpc.supabase.co"
+private const val PUBLIC_KEY = "sb_publishable_0K4MqgAStWWdmPkCzH7eYw_EjDlPV-L"
+private val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
+
+data class Product(val id: Long, val name: String, val model: String, val maker: String,
+    val article: String, val barcode: String, val description: String, val total: Int,
+    val boxes: List<Pair<String,Int>>)
+data class Operation(val id: Long, val name: String, val type: String, val box: String,
+    val qty: Int, val createdAt: String)
+
+class SupabaseRepo {
+    private val client = OkHttpClient()
+    private fun request(path: String, method: String = "GET", body: String? = null): String {
+        val builder = Request.Builder().url("$BASE_URL/rest/v1/$path")
+            .addHeader("apikey", PUBLIC_KEY)
+            .addHeader("Authorization", "Bearer $PUBLIC_KEY")
+            .addHeader("Accept", "application/json")
+        if (method == "POST") builder.post((body ?: "{}").toRequestBody(JSON_TYPE))
+        else builder.get()
+        client.newCall(builder.build()).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("Supabase ${response.code}: $text")
+            return text
+        }
+    }
+    suspend fun products(search: String = ""): List<Product> = withContext(Dispatchers.IO) {
+        val q = "select=id,name,model,manufacturer,article,barcode,description,boxes(box_name,stock_balances(quantity))&order=name.asc"
+        val filter = if (search.isBlank()) "" else "&or=(name.ilike.*${enc(search)}*,model.ilike.*${enc(search)}*,article.ilike.*${enc(search)}*,barcode.ilike.*${enc(search)}*)"
+        val arr = JSONArray(request("products?$q$filter"))
+        buildList {
+            for (i in 0 until arr.length()) {
+                val p = arr.getJSONObject(i); val b = p.optJSONArray("boxes") ?: JSONArray()
+                val balances = mutableListOf<Pair<String,Int>>()
+                for (j in 0 until b.length()) {
+                    val box = b.getJSONObject(j); val rows = box.optJSONArray("stock_balances") ?: JSONArray()
+                    var n = 0
+                    for (k in 0 until rows.length()) n += rows.getJSONObject(k).optInt("quantity")
+                    if (n != 0) balances += box.optString("box_name") to n
+                }
+                add(Product(p.getLong("id"),p.optString("name"),p.optString("model"),p.optString("manufacturer"),
+                    p.optString("article"),p.optString("barcode"),p.optString("description"),balances.sumOf { it.second },balances))
+            }
+        }
+    }
+    suspend fun operations(): List<Operation> = withContext(Dispatchers.IO) {
+        val arr = JSONArray(request("stock_movements?select=id,operation,quantity,created_at,products(name),boxes(box_name)&order=created_at.desc&limit=300"))
+        buildList {
+            for (i in 0 until arr.length()) {
+                val o=arr.getJSONObject(i); val p=o.optJSONObject("products") ?: JSONObject(); val b=o.optJSONObject("boxes") ?: JSONObject()
+                add(Operation(o.getLong("id"),p.optString("name"),o.optString("operation"),b.optString("box_name"),o.optInt("quantity"),o.optString("created_at")))
+            }
+        }
+    }
+    suspend fun findDuplicate(article: String, barcode: String): Product? = withContext(Dispatchers.IO) {
+        val conditions = mutableListOf<String>()
+        if (article.isNotBlank()) conditions += "article.eq.${enc(article)}"
+        if (barcode.isNotBlank()) conditions += "barcode.eq.${enc(barcode)}"
+        if (conditions.isEmpty()) return@withContext null
+        val rows = JSONArray(request("products?select=id,name,model,manufacturer,article,barcode,description,boxes(box_name,stock_balances(quantity))&or=(${conditions.joinToString(",")})&limit=1"))
+        if (rows.length()==0) null else {
+            val p=rows.getJSONObject(0); val b=p.optJSONArray("boxes") ?: JSONArray(); val bs=mutableListOf<Pair<String,Int>>()
+            for (i in 0 until b.length()) { val x=b.getJSONObject(i); val a=x.optJSONArray("stock_balances") ?: JSONArray(); var n=0; for(j in 0 until a.length()) n+=a.getJSONObject(j).optInt("quantity"); if(n!=0) bs+=x.optString("box_name") to n }
+            Product(p.getLong("id"),p.optString("name"),p.optString("model"),p.optString("manufacturer"),p.optString("article"),p.optString("barcode"),p.optString("description"),bs.sumOf{it.second},bs)
+        }
+    }
+    suspend fun addProduct(name:String, model:String, maker:String, article:String, barcode:String, description:String, photoPath:String, box:String, qty:Int): Long = withContext(Dispatchers.IO) {
+        val body=JSONObject().apply { put("p_name",name); put("p_model",model); put("p_manufacturer",maker); put("p_article",article); put("p_barcode",barcode); put("p_description",description); put("p_photo_path",photoPath); put("p_box_name",box); put("p_quantity",qty) }
+        val result=request("rpc/add_stock_product","POST",body.toString())
+        result.trim().trim('"').toLongOrNull() ?: throw IllegalStateException("Неожиданный ответ: $result")
+    }
+    suspend fun move(productId:Long, box:String, qty:Int, incoming:Boolean) = withContext(Dispatchers.IO) {
+        val body=JSONObject().apply { put("p_product_id",productId); put("p_box_name",box); put("p_quantity",qty); put("p_operation",if(incoming) "Приход" else "Расход") }
+        request("rpc/move_stock","POST",body.toString())
+    }
+    private fun enc(s:String)=URLEncoder.encode(s,"UTF-8").replace("+","%20")
+}
