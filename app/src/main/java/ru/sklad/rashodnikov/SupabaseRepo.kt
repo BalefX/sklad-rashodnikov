@@ -18,7 +18,7 @@ private val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
 
 data class Product(val id: Long, val name: String, val model: String, val maker: String,
     val article: String, val barcode: String, val description: String, val labelPhotoPath: String, val productPhotoPath: String, val total: Int,
-    val boxes: List<Pair<String,Int>>)
+    val boxes: List<Pair<String,Int>>, val photos: List<String> = emptyList())
 data class Operation(val id: Long, val name: String, val type: String, val box: String,
     val qty: Int, val createdAt: String)
 
@@ -38,7 +38,7 @@ class SupabaseRepo {
         }
     }
     suspend fun products(search: String = ""): List<Product> = withContext(Dispatchers.IO) {
-        val q = "select=id,name,model,manufacturer,article,barcode,description,label_photo_path,product_photo_path,boxes(box_name,stock_balances(quantity))&order=barcode.asc.nullslast,article.asc.nullslast,name.asc"
+        val q = "select=id,name,model,manufacturer,article,barcode,description,label_photo_path,product_photo_path,product_photos(photo_path,sort_order),boxes(box_name,stock_balances(quantity))&order=barcode.asc.nullslast,article.asc.nullslast,name.asc"
         val filter = if (search.isBlank()) "" else "&or=(name.ilike.*${enc(search)}*,model.ilike.*${enc(search)}*,article.ilike.*${enc(search)}*,barcode.ilike.*${enc(search)}*,description.ilike.*${enc(search)}*)"
         val arr = JSONArray(request("products?$q$filter"))
         buildList {
@@ -55,9 +55,19 @@ class SupabaseRepo {
                     if (n != 0) balances += box.optString("box_name") to n
                 }
                 add(Product(p.getLong("id"),p.optString("name"),p.optString("model"),p.optString("manufacturer"),
-                    p.optString("article"),p.optString("barcode"),p.optString("description"),p.optString("label_photo_path"),p.optString("product_photo_path"),balances.sumOf { it.second },balances))
+                    p.optString("article"),p.optString("barcode"),p.optString("description"),p.optString("label_photo_path"),p.optString("product_photo_path"),balances.sumOf { it.second },balances,readPhotos(p)))
             }
         }
+    }
+    private fun readPhotos(p: JSONObject): List<String> {
+        val result = mutableListOf<String>()
+        val rows = p.optJSONArray("product_photos") ?: JSONArray()
+        for (i in 0 until rows.length()) {
+            val url = rows.optJSONObject(i)?.optString("photo_path").orEmpty()
+            if (url.isNotBlank()) result += url
+        }
+        listOf(p.optString("label_photo_path"), p.optString("product_photo_path")).filter { it.isNotBlank() }.forEach { if (it !in result) result.add(0, it) }
+        return result
     }
     suspend fun operations(): List<Operation> = withContext(Dispatchers.IO) {
         val arr = JSONArray(request("stock_movements?select=id,operation,quantity,created_at,products(name),boxes(box_name)&order=created_at.desc&limit=300"))
@@ -69,11 +79,10 @@ class SupabaseRepo {
         }
     }
     suspend fun findDuplicate(article: String, barcode: String): Product? = withContext(Dispatchers.IO) {
-        // Barcode is the primary identifier. Part number is used only when no barcode was read.
-        val filter = if (barcode.isNotBlank()) "barcode.eq.${enc(barcode)}"
-                     else if (article.isNotBlank()) "article.eq.${enc(article)}"
-                     else return@withContext null
-        val rows = JSONArray(request("products?select=id,name,model,manufacturer,article,barcode,description,label_photo_path,product_photo_path,boxes(box_name,stock_balances(quantity))&${filter}&limit=1"))
+        // Never merge by OCR text or article. Only an exact, non-empty barcode can identify an existing item.
+        if (barcode.isBlank()) return@withContext null
+        val filter = "barcode.eq.${enc(barcode)}"
+        val rows = JSONArray(request("products?select=id,name,model,manufacturer,article,barcode,description,label_photo_path,product_photo_path,product_photos(photo_path,sort_order),boxes(box_name,stock_balances(quantity))&${filter}&limit=1"))
         if (rows.length()==0) null else {
             val p=rows.getJSONObject(0); val b=p.optJSONArray("boxes") ?: JSONArray(); val bs=mutableListOf<Pair<String,Int>>()
             for (i in 0 until b.length()) { val x=b.getJSONObject(i); val balanceValue=x.opt("stock_balances"); val n=when(balanceValue){ is JSONObject -> balanceValue.optInt("quantity"); is JSONArray -> (0 until balanceValue.length()).sumOf { balanceValue.getJSONObject(it).optInt("quantity") }; else -> 0 }; if(n!=0) bs+=x.optString("box_name") to n }
@@ -110,12 +119,24 @@ class SupabaseRepo {
         }
     }
 
-    suspend fun addProduct(name:String, model:String, maker:String, article:String, barcode:String, description:String, labelPhotoPath:String, productPhotoPath:String, box:String): Long = withContext(Dispatchers.IO) {
-        val cloudLabel = uploadPhoto(labelPhotoPath)
-        val cloudProduct = uploadPhoto(productPhotoPath)
-        val body=JSONObject().apply { put("p_name",name); put("p_model",model); put("p_manufacturer",maker); put("p_article",article); put("p_barcode",barcode); put("p_description",description); put("p_label_photo_path",cloudLabel); put("p_product_photo_path",cloudProduct); put("p_box_name",box) }
+    suspend fun addProduct(name:String, model:String, maker:String, article:String, barcode:String, description:String, photoPaths:List<String>, box:String): Long = withContext(Dispatchers.IO) {
+        val cloudPhotos = photoPaths.map { uploadPhoto(it) }.filter { it.isNotBlank() }
+        val body=JSONObject().apply { put("p_name",name); put("p_model",model); put("p_manufacturer",maker); put("p_article",article); put("p_barcode",barcode); put("p_description",description); put("p_box_name",box) }
         val result=request("rpc/add_stock_product","POST",body.toString())
-        result.trim().trim('"').toLongOrNull() ?: throw IllegalStateException("Неожиданный ответ: $result")
+        val productId = result.trim().trim('"').toLongOrNull() ?: throw IllegalStateException("Неожиданный ответ: $result")
+        if (cloudPhotos.isNotEmpty()) {
+            val rows = JSONArray()
+            cloudPhotos.forEachIndexed { index, url -> rows.put(JSONObject().put("product_id", productId).put("photo_path", url).put("sort_order", index)) }
+            val uploadRows = Request.Builder().url("$BASE_URL/rest/v1/product_photos")
+                .addHeader("apikey", PUBLIC_KEY).addHeader("Authorization", "Bearer $PUBLIC_KEY")
+                .addHeader("Content-Type", "application/json").addHeader("Prefer", "return=minimal")
+                .post(rows.toString().toRequestBody(JSON_TYPE)).build()
+            client.newCall(uploadRows).execute().use { response ->
+                val bodyText = response.body?.string().orEmpty()
+                if (!response.isSuccessful) throw IllegalStateException("Товар создан, но фотографии не добавлены: HTTP ${response.code}: $bodyText")
+            }
+        }
+        productId
     }
     suspend fun deleteProduct(productId:Long) = withContext(Dispatchers.IO) {
         val body=JSONObject().put("p_product_id",productId)
