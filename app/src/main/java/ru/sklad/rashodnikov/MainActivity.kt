@@ -1,6 +1,10 @@
 package ru.sklad.rashodnikov
 
 import android.os.Bundle
+import android.content.ContentValues
+import android.content.Context
+import android.provider.MediaStore
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.clickable
@@ -29,7 +33,7 @@ class MainActivity : ComponentActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun StockApp() {
- val repo= remember { SupabaseRepo() }; val scope= rememberCoroutineScope()
+ val repo= remember { SupabaseRepo() }; val scope= rememberCoroutineScope(); val context= androidx.compose.ui.platform.LocalContext.current
  var tab by remember { mutableIntStateOf(0) }; var query by remember { mutableStateOf("") }
  var products by remember { mutableStateOf<List<Product>>(emptyList()) }; var ops by remember { mutableStateOf<List<Operation>>(emptyList()) }
  var selected by remember { mutableStateOf<Product?>(null) }; var deleteConfirm by remember { mutableStateOf<Product?>(null) }; var addOpen by remember { mutableStateOf(false) }; var moveOpen by remember { mutableStateOf<Product?>(null) }
@@ -48,8 +52,16 @@ class MainActivity : ComponentActivity() {
  } else if(tab==0) { selected?.let { p ->
  LazyColumn(Modifier.fillMaxSize(), verticalArrangement=Arrangement.spacedBy(8.dp)) {
   item { TextButton(onClick={selected=null}){Text("← Назад")} }
-  if (p.labelPhotoPath.isNotBlank()) item { Text("Этикетка",fontWeight=FontWeight.SemiBold); AsyncImage(model=p.labelPhotoPath, contentDescription="Фото этикетки", modifier=Modifier.fillMaxWidth().heightIn(max=360.dp)) }
-  if (p.productPhotoPath.isNotBlank()) item { Text("Товар",fontWeight=FontWeight.SemiBold); AsyncImage(model=p.productPhotoPath, contentDescription="Фото товара", modifier=Modifier.fillMaxWidth().heightIn(max=420.dp)) }
+  if (p.labelPhotoPath.isNotBlank()) item {
+   Text("Этикетка",fontWeight=FontWeight.SemiBold)
+   AsyncImage(model=p.labelPhotoPath, contentDescription="Фото этикетки", modifier=Modifier.fillMaxWidth().heightIn(max=360.dp))
+   OutlinedButton(onClick={scope.launch{try{val bytes=repo.downloadPhoto(p.labelPhotoPath); saveDownloadedPhoto(context,bytes,"Этикетка"); Toast.makeText(context,"Фото сохранено в галерею",Toast.LENGTH_SHORT).show()}catch(e:Exception){error=e.message}}}){Text("Скачать фото этикетки")}
+  }
+  if (p.productPhotoPath.isNotBlank()) item {
+   Text("Товар",fontWeight=FontWeight.SemiBold)
+   AsyncImage(model=p.productPhotoPath, contentDescription="Фото товара", modifier=Modifier.fillMaxWidth().heightIn(max=420.dp))
+   OutlinedButton(onClick={scope.launch{try{val bytes=repo.downloadPhoto(p.productPhotoPath); saveDownloadedPhoto(context,bytes,"Товар"); Toast.makeText(context,"Фото сохранено в галерею",Toast.LENGTH_SHORT).show()}catch(e:Exception){error=e.message}}}){Text("Скачать фото товара")}
+  }
   item { Text(p.name,style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold); Text("Всего: ${p.total} шт.",style=MaterialTheme.typography.titleLarge,color=MaterialTheme.colorScheme.primary) }
   item { listOf("Производитель" to p.maker,"Штрихкод" to p.barcode,"Описание" to p.description).filter{it.second.isNotBlank()}.forEach{Text("${it.first}: ${it.second}",Modifier.padding(vertical=3.dp))} }
   item { Text("Остатки по коробам",fontWeight=FontWeight.SemiBold) }
@@ -65,4 +77,14 @@ class MainActivity : ComponentActivity() {
  deleteConfirm?.let { p -> AlertDialog(onDismissRequest={deleteConfirm=null},title={Text("Удалить товар?")},text={Text("«" + p.name + "» и все его остатки и записи операций будут удалены для всех пользователей.")},confirmButton={TextButton(onClick={scope.launch{try{repo.deleteProduct(p.id);selected=null;deleteConfirm=null;reload()}catch(e:Exception){error=e.message;deleteConfirm=null}}}){Text("Удалить")}},dismissButton={TextButton(onClick={deleteConfirm=null}){Text("Отмена")}}) }
  moveOpen?.let { p -> MoveDialog(p,onDismiss={moveOpen=null},onApply={box,qty,incoming->scope.launch{try{repo.move(p.id,box,qty,incoming);moveOpen=null;reload()}catch(e:Exception){error=e.message}}}) }
  error?.let { AlertDialog(onDismissRequest={error=null},title={Text("Ошибка")},text={Text(it)},confirmButton={TextButton(onClick={error=null}){Text("ОК")}}) }
+}
+
+private fun saveDownloadedPhoto(context: Context, bytes: ByteArray, title: String) {
+ val values=ContentValues().apply {
+  put(MediaStore.Images.Media.DISPLAY_NAME,"Sklad_"+title+"_"+System.currentTimeMillis()+".jpg")
+  put(MediaStore.Images.Media.MIME_TYPE,"image/jpeg")
+  put(MediaStore.Images.Media.RELATIVE_PATH,"Pictures/Склад расходников")
+ }
+ val uri=context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,values) ?: throw IllegalStateException("Не удалось создать файл в галерее")
+ context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: throw IllegalStateException("Не удалось сохранить фото")
 }
