@@ -135,7 +135,6 @@ class SupabaseRepo {
     }
 
     suspend fun addProduct(name:String, model:String, maker:String, article:String, barcode:String, description:String, photoPaths:List<String>, box:String): Long = withContext(Dispatchers.IO) {
-        val cloudPhotos = photoPaths.map { uploadPhoto(it) }.filter { it.isNotBlank() }
         val body=JSONObject().apply {
             put("p_name",name); put("p_model",model); put("p_manufacturer",maker)
             put("p_article",article); put("p_barcode",barcode.trim())
