@@ -12,6 +12,7 @@ import coil.compose.AsyncImage
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -52,15 +53,12 @@ class MainActivity : ComponentActivity() {
  } else if(tab==0) { selected?.let { p ->
  LazyColumn(Modifier.fillMaxSize(), verticalArrangement=Arrangement.spacedBy(8.dp)) {
   item { TextButton(onClick={selected=null}){Text("← Назад")} }
-  if (p.labelPhotoPath.isNotBlank()) item {
-   Text("Этикетка",fontWeight=FontWeight.SemiBold)
-   AsyncImage(model=p.labelPhotoPath, contentDescription="Фото этикетки", modifier=Modifier.fillMaxWidth().heightIn(max=360.dp))
-   OutlinedButton(onClick={scope.launch{try{val bytes=repo.downloadPhoto(p.labelPhotoPath); saveDownloadedPhoto(context,bytes,"Этикетка"); Toast.makeText(context,"Фото сохранено в галерею",Toast.LENGTH_SHORT).show()}catch(e:Exception){error=e.message}}}){Text("Скачать фото этикетки")}
-  }
-  if (p.productPhotoPath.isNotBlank()) item {
-   Text("Товар",fontWeight=FontWeight.SemiBold)
-   AsyncImage(model=p.productPhotoPath, contentDescription="Фото товара", modifier=Modifier.fillMaxWidth().heightIn(max=420.dp))
-   OutlinedButton(onClick={scope.launch{try{val bytes=repo.downloadPhoto(p.productPhotoPath); saveDownloadedPhoto(context,bytes,"Товар"); Toast.makeText(context,"Фото сохранено в галерею",Toast.LENGTH_SHORT).show()}catch(e:Exception){error=e.message}}}){Text("Скачать фото товара")}
+  if (p.photos.isNotEmpty()) item {
+   Text("Фотографии товара и этикеток · ${p.photos.size}",fontWeight=FontWeight.SemiBold)
+   LazyRow(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+    items(p.photos) { photo -> AsyncImage(model=photo, contentDescription="Фото товара или этикетки", modifier=Modifier.width(300.dp).height(260.dp)) }
+   }
+   OutlinedButton(onClick={scope.launch{try{p.photos.forEachIndexed{index,url->val bytes=repo.downloadPhoto(url);saveDownloadedPhoto(context,bytes,"Фото_${index+1}")};Toast.makeText(context,"Фотографии сохранены в галерею",Toast.LENGTH_SHORT).show()}catch(e:Exception){error=e.message}}}){Text("Скачать все фотографии")}
   }
   item { Text(p.name,style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold); Text("Всего: ${p.total} шт.",style=MaterialTheme.typography.titleLarge,color=MaterialTheme.colorScheme.primary) }
   item { listOf("Производитель" to p.maker,"Штрихкод" to p.barcode,"Описание" to p.description).filter{it.second.isNotBlank()}.forEach{Text("${it.first}: ${it.second}",Modifier.padding(vertical=3.dp))} }
@@ -72,7 +70,7 @@ class MainActivity : ComponentActivity() {
  } } else { Text("Журнал операций",Modifier.padding(top=12.dp),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold); LazyColumn(verticalArrangement=Arrangement.spacedBy(7.dp)){items(ops,key={it.id}) { o -> Card(Modifier.fillMaxWidth()) { Row(Modifier.padding(12.dp),verticalAlignment=Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(o.name,fontWeight=FontWeight.Medium); Text("${o.type} · ${o.box} · ${o.createdAt.replace("T"," ").take(16)}",style=MaterialTheme.typography.bodySmall) }; Text("${if(o.type=="Приход")"+" else "−"}${o.qty}",fontWeight=FontWeight.Bold) } } } } }
  }
  }
- if(addOpen) AddDialog(onDismiss={addOpen=false},onSave={name,model,maker,article,barcode,desc,labelPhoto,productPhoto,box,onSaved-> scope.launch { try { val dup=repo.findDuplicate(article,barcode); if(dup!=null){repo.move(dup.id,box,1,true);onSaved();reload()} else {repo.addProduct(name,model,maker,article,barcode,desc,labelPhoto,productPhoto,box);onSaved();reload()} } catch(e:Exception){error=e.message} } })
+ if(addOpen) AddDialog(onDismiss={addOpen=false},onSave={name,model,maker,article,barcode,desc,photos,box,onSaved-> scope.launch { try { val dup=repo.findDuplicate("",barcode); if(dup!=null){repo.move(dup.id,box,1,true);onSaved();reload()} else {repo.addProduct(name,model,maker,article,barcode,desc,photos,box);onSaved();reload()} } catch(e:Exception){error=e.message} } })
  duplicate?.let { d -> AlertDialog(onDismissRequest={duplicate=null;pending=null},title={Text("Товар уже есть")},text={Text("«${d.name}» совпадает по артикулу или штрихкоду. Добавить количество в существующую карточку?")},confirmButton={TextButton(onClick={pending?.invoke();duplicate=null;pending=null}){Text("Объединить")}},dismissButton={TextButton(onClick={duplicate=null;pending=null}){Text("Отмена")}}) }
  deleteConfirm?.let { p -> AlertDialog(onDismissRequest={deleteConfirm=null},title={Text("Удалить товар?")},text={Text("«" + p.name + "» и все его остатки и записи операций будут удалены для всех пользователей.")},confirmButton={TextButton(onClick={scope.launch{try{repo.deleteProduct(p.id);selected=null;deleteConfirm=null;reload()}catch(e:Exception){error=e.message;deleteConfirm=null}}}){Text("Удалить")}},dismissButton={TextButton(onClick={deleteConfirm=null}){Text("Отмена")}}) }
  moveOpen?.let { p -> MoveDialog(p,onDismiss={moveOpen=null},onApply={box,qty,incoming->scope.launch{try{repo.move(p.id,box,qty,incoming);moveOpen=null;reload()}catch(e:Exception){error=e.message}}}) }
