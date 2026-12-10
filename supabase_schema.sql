@@ -110,13 +110,13 @@ begin
 end $func$;
 
 create or replace function public.delete_stock_product(p_product_id bigint)
-returns void language plpgsql security definer set search_path=public as $
+returns void language plpgsql security definer set search_path=public as $func$
 begin
  delete from stock_movements where product_id=p_product_id;
  delete from stock_balances where box_id in (select id from boxes where product_id=p_product_id);
  delete from boxes where product_id=p_product_id;
  delete from products where id=p_product_id;
-end $;
+end $func$;
 revoke all on function public.add_stock_product(text,text,text,text,text,text,text,text,text) from public;
 grant execute on function public.add_stock_product(text,text,text,text,text,text,text,text,text) to anon,authenticated;
 revoke all on function public.delete_stock_product(bigint) from public;
