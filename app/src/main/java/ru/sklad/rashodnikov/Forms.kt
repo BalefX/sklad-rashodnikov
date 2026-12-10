@@ -1,9 +1,9 @@
 package ru.sklad.rashodnikov
 
-import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.FileProvider
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.*
@@ -38,36 +38,52 @@ fun AddDialog(
 
     val context = LocalContext.current
     val scanner = remember { GmsBarcodeScanning.getClient(context) }
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap: Bitmap? ->
-        if (bitmap != null) {
-            try {
-                val file = File(context.cacheDir, "stock_photo_${System.currentTimeMillis()}.jpg")
-                FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.JPEG, 88, it) }
-                if (photoTarget == "label") labelPhoto = Uri.fromFile(file).toString() else productPhoto = Uri.fromFile(file).toString()
-                scanMessage = if (photoTarget == "label") "Фото этикетки сделано. Распознаю текст…" else "Фото товара сделано."
-                if (photoTarget == "label") {
+    var pendingPhotoFile by remember { mutableStateOf<File?>(null) }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
+        val file = pendingPhotoFile
+        if (success && file != null && file.exists()) {
+            val uri = Uri.fromFile(file).toString()
+            if (photoTarget == "label") {
+                labelPhoto = uri
+                scanMessage = "Фото этикетки сделано. Распознаю текст…"
                 val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-                recognizer.process(InputImage.fromBitmap(bitmap, 0))
+                recognizer.process(InputImage.fromFilePath(context, Uri.fromFile(file)))
                     .addOnSuccessListener { result ->
-                        val fullText = result.text.trim()
-                        if (fullText.isNotBlank()) {
-                            description = fullText
-                            if (name.isBlank()) name = fullText.lineSequence().firstOrNull { it.isNotBlank() }?.take(100).orEmpty()
-                            scanMessage = "Этикетка распознана. Проверь название и весь текст ниже."
-                        } else {
-                            scanMessage = "Текст не распознан. Попробуй снять этикетку ближе и ровнее."
+                        val lines = result.text.lineSequence().map { it.trim() }.filter { it.isNotBlank() }.toList()
+                        val part = Regex("(?i)\\bP/?N\\s*[:#-]?\\s*([A-Z0-9-]{5,})\\b").find(result.text)?.groupValues?.getOrNull(1)
+                            ?: lines.firstOrNull { Regex("(?i)^[A-Z0-9][A-Z0-9-]{5,}$").matches(it) }
+                        val brand = lines.firstOrNull { it.equals("ZEBRA", true) || it.contains("ZEBRA", true) }
+                        val partLineIndex = part?.let { value -> lines.indexOfFirst { it.contains(value, true) } } ?: -1
+                        val descriptionLine = if (partLineIndex >= 0) lines.drop(partLineIndex + 1).firstOrNull {
+                            !it.contains("ZEBRA", true) && !it.contains("P/N", true) && it.length > 3
+                        } else null
+                        if (!part.isNullOrBlank()) {
+                            article = part
+                            if (name.isBlank() || name.equals("ZEBRA", true)) name = part
                         }
+                        if (!brand.isNullOrBlank()) maker = "Zebra"
+                        if (!descriptionLine.isNullOrBlank()) description = descriptionLine
+                        scanMessage = if (part != null) "Этикетка распознана. Проверь партномер и описание." else "Фото сохранено, но партномер не распознан. Введи его вручную."
                         recognizer.close()
                     }
                     .addOnFailureListener {
-                        scanMessage = "Не удалось распознать текст: " + it.message
+                        scanMessage = "Фото сохранено, распознать текст не удалось: " + it.message
                         recognizer.close()
                     }
-                }
-            } catch (e: Exception) {
-                scanMessage = "Не удалось сохранить фото: ${e.message}"
+            } else {
+                productPhoto = uri
+                scanMessage = "Фото товара сделано."
             }
+        } else {
+            scanMessage = "Фото не сделано."
         }
+    }
+    fun takePhoto(target: String) {
+        photoTarget = target
+        val file = File(context.cacheDir, "stock_photo_${System.currentTimeMillis()}.jpg")
+        pendingPhotoFile = file
+        val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
+        camera.launch(uri)
     }
 
     AlertDialog(
@@ -97,10 +113,10 @@ fun AddDialog(
                     ) { Text("Сканировать этикетку") }
                 }
                 item { Text(scanMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary) }
-                item { Field("Название товара *", name) { name = it } }
+                item { Field("Название / партномер *", name) { name = it } }
                 item { Field("Модель", model) { model = it } }
                 item { Field("Производитель", maker) { maker = it } }
-                item { Field("Артикул", article) { article = it } }
+                item { Field("Партномер", article) { article = it } }
                 item { Field("Штрихкод", barcode) { barcode = it } }
                 item {
                     OutlinedTextField(value = description, onValueChange = { description = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Весь текст с этикетки / описание") }, minLines = 3)
@@ -108,13 +124,13 @@ fun AddDialog(
                 item {
                     Text("Фото этикетки", style = MaterialTheme.typography.labelLarge)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        OutlinedButton(onClick = { photoTarget = "label"; camera.launch(null) }, modifier = Modifier.weight(1f), enabled = !saving) { Text("Снять этикетку") }
+                        OutlinedButton(onClick = { takePhoto("label") }, modifier = Modifier.weight(1f), enabled = !saving) { Text("Снять этикетку") }
                         OutlinedButton(onClick = { labelPhoto = ""; scanMessage = "Фото этикетки пропущено." }, modifier = Modifier.weight(1f), enabled = !saving) { Text("Пропустить") }
                     }
                     if (labelPhoto.isNotBlank()) Text("Этикетка сфотографирована", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                     Text("Фото товара", style = MaterialTheme.typography.labelLarge)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        OutlinedButton(onClick = { photoTarget = "product"; camera.launch(null) }, modifier = Modifier.weight(1f), enabled = !saving) { Text("Снять товар") }
+                        OutlinedButton(onClick = { takePhoto("product") }, modifier = Modifier.weight(1f), enabled = !saving) { Text("Снять товар") }
                         OutlinedButton(onClick = { productPhoto = ""; scanMessage = "Фото товара пропущено." }, modifier = Modifier.weight(1f), enabled = !saving) { Text("Пропустить") }
                     }
                     if (productPhoto.isNotBlank()) Text("Фото товара сделано", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
