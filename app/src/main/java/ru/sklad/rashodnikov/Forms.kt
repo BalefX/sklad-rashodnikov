@@ -49,21 +49,20 @@ fun AddDialog(
                 val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
                 recognizer.process(InputImage.fromFilePath(context, Uri.fromFile(file)))
                     .addOnSuccessListener { result ->
-                        val lines = result.text.lineSequence().map { it.trim() }.filter { it.isNotBlank() }.toList()
-                        val part = Regex("(?i)\\bP/?N\\s*[:#-]?\\s*([A-Z0-9-]{5,})\\b").find(result.text)?.groupValues?.getOrNull(1)
-                            ?: lines.firstOrNull { Regex("(?i)^[A-Z0-9][A-Z0-9-]{5,}$").matches(it) }
-                        val brand = lines.firstOrNull { it.equals("ZEBRA", true) || it.contains("ZEBRA", true) }
-                        val partLineIndex = part?.let { value -> lines.indexOfFirst { it.contains(value, true) } } ?: -1
-                        val descriptionLine = if (partLineIndex >= 0) lines.drop(partLineIndex + 1).firstOrNull {
-                            !it.contains("ZEBRA", true) && !it.contains("P/N", true) && it.length > 3
-                        } else null
-                        if (!part.isNullOrBlank()) {
-                            article = part
-                            if (name.isBlank() || name.equals("ZEBRA", true)) name = part
+                        val lines = result.text.lineSequence().map { it.trim().replace(Regex("\\s+"), " ") }.filter { it.isNotBlank() }.toList()
+                        val part = Regex("(?i)\\bP\\s*[-/]?\\s*\\d{5,}\\b").find(result.text)?.value?.replace(Regex("\\s+"), "")
+                            ?: Regex("(?i)\\bP\\d{6,}\\b").find(result.text)?.value
+                        val hasZebra = result.text.contains("ZEBRA", ignoreCase = true)
+                        val descriptionLine = lines.firstOrNull { line ->
+                            line.contains("KIT", true) || line.contains("SENSOR", true) || line.contains("RIBBON", true) || line.contains("ROLLER", true) || line.contains("ASSY", true)
                         }
-                        if (!brand.isNullOrBlank()) maker = "Zebra"
+                        if (!part.isNullOrBlank()) {
+                            article = part.uppercase()
+                            name = part.uppercase()
+                        }
+                        if (hasZebra) maker = "Zebra"
                         if (!descriptionLine.isNullOrBlank()) description = descriptionLine
-                        scanMessage = if (part != null) "Этикетка распознана. Проверь партномер и описание." else "Фото сохранено, но партномер не распознан. Введи его вручную."
+                        scanMessage = if (part != null) "Партномер найден. Проверь описание и штрихкод." else "Фото сохранено, но партномер не распознан. Введи его вручную."
                         recognizer.close()
                     }
                     .addOnFailureListener {
