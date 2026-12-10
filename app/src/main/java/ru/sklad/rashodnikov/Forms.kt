@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.FileProvider
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -103,37 +104,37 @@ fun AddDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Добавление / сканирование товара") },
+        title = { Text("Новый товар", style = MaterialTheme.typography.titleLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold) },
         text = {
-            LazyColumn(modifier = Modifier.heightIn(max = 570.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                item { Text("Номер коробки", style = MaterialTheme.typography.labelLarge); Field("Например, Короб 7", box) { box = it } }
-                item { Text(scanMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary) }
+            LazyColumn(modifier = Modifier.heightIn(max = 430.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                item { Field("Короб", box) { box = it } }
+                item { Text(scanMessage, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary, maxLines = 2) }
                 item { Field("Название товара *", name) { name = it } }
-                item { Field("Артикул / партномер (не для объединения)", article) { article = it } }
+                item { Field("Артикул / партномер", article) { article = it } }
                 item { Field("Производитель", maker) { maker = it } }
                 item { Field("Штрихкод", barcode) { barcode = it } }
-                item { OutlinedTextField(value = description, onValueChange = { description = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Текст этикетки / описание") }, minLines = 3) }
+                item { Field("Описание", description) { description = it } }
                 item {
-                    Text("Фотографии (этикетки и товара вместе)", style = MaterialTheme.typography.labelLarge)
+                    Text("Фотографии · ${photos.size}", style = MaterialTheme.typography.labelMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        OutlinedButton(onClick = { takePhoto("label") }, modifier = Modifier.weight(1f), enabled = !saving && !scanning) { Text("Снять этикетку") }
-                        OutlinedButton(onClick = { takePhoto("product") }, modifier = Modifier.weight(1f), enabled = !saving && !scanning) { Text("Снять товар") }
+                        OutlinedButton(onClick = { takePhoto("label") }, modifier = Modifier.weight(1f), enabled = !saving && !scanning, shape = RoundedCornerShape(12.dp)) { Text("Этикетка") }
+                        OutlinedButton(onClick = { takePhoto("product") }, modifier = Modifier.weight(1f), enabled = !saving && !scanning, shape = RoundedCornerShape(12.dp)) { Text("Фото товара") }
                     }
-                    Text("В общей карусели будет фотографий: ${photos.size}", style = MaterialTheme.typography.bodySmall)
+                    
                     if (photos.isNotEmpty()) OutlinedButton(onClick = { photos.clear() }, enabled = !saving && !scanning) { Text("Очистить фотографии") }
                 }
-                item { Text("Каждый раз после сохранения поля товара очистятся, короб останется прежним.", style = MaterialTheme.typography.bodySmall) }
+                
             }
         },
         confirmButton = {
-            TextButton(enabled = !saving && !scanning && name.isNotBlank() && box.isNotBlank(), onClick = {
+            Button(enabled = !saving && !scanning && name.isNotBlank() && box.isNotBlank(), onClick = {
                 saving = true
                 onSave(name, "", maker, article, barcode, description, photos.toList(), box) {
                     name = ""; article = ""; maker = ""; barcode = ""; description = ""; photos.clear()
                     saving = false
                     scanMessage = "Товар сохранён. Можно сканировать следующий."
                 }
-            }) { Text(when { scanning -> "Считываю код…"; saving -> "Сохранение…"; else -> "Сохранить и следующий" }) }
+            }) { Text(when { scanning -> "Считываю код…"; saving -> "Сохранение…"; else -> "Сохранить товар" }) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Завершить разбор") } }
     )
