@@ -21,7 +21,7 @@ import java.io.FileOutputStream
 @Composable
 fun AddDialog(
     onDismiss: () -> Unit,
-    onSave: (String, String, String, String, String, String, String, String, String, Int, () -> Unit) -> Unit
+    onSave: (String, String, String, String, String, String, String, String, String, () -> Unit) -> Unit
 ) {
     var name by remember { mutableStateOf("") }
     var model by remember { mutableStateOf("") }
@@ -33,7 +33,6 @@ fun AddDialog(
     var productPhoto by remember { mutableStateOf("") }
     var photoTarget by remember { mutableStateOf("label") }
     var box by remember { mutableStateOf("Короб 1") }
-    var quantity by remember { mutableStateOf("1") }
     var saving by remember { mutableStateOf(false) }
     var scanMessage by remember { mutableStateOf("Сначала укажи коробку, затем сканируй товары по одному.") }
 
@@ -106,7 +105,6 @@ fun AddDialog(
                 item {
                     OutlinedTextField(value = description, onValueChange = { description = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Весь текст с этикетки / описание") }, minLines = 3)
                 }
-                item { Field("Количество в этой коробке", quantity) { quantity = it.filter(Char::isDigit) } }
                 item {
                     Text("Фото этикетки", style = MaterialTheme.typography.labelLarge)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -128,11 +126,11 @@ fun AddDialog(
         },
         confirmButton = {
             TextButton(
-                enabled = !saving && name.isNotBlank() && box.isNotBlank() && (quantity.toIntOrNull() ?: 0) > 0,
+                enabled = !saving && name.isNotBlank() && box.isNotBlank(),
                 onClick = {
                     saving = true
-                    onSave(name, model, maker, article, barcode, description, labelPhoto, productPhoto, box, quantity.toInt()) {
-                        name = ""; model = ""; maker = ""; article = ""; barcode = ""; description = ""; labelPhoto = ""; productPhoto = ""; quantity = "1"
+                    onSave(name, model, maker, article, barcode, description, labelPhoto, productPhoto, box) {
+                        name = ""; model = ""; maker = ""; article = ""; barcode = ""; description = ""; labelPhoto = ""; productPhoto = ""
                         saving = false
                         scanMessage = "Товар сохранён. Можно сканировать следующий."
                     }
