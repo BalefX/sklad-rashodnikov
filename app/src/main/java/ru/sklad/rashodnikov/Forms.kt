@@ -1,6 +1,6 @@
 package ru.sklad.rashodnikov
 
-import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -12,11 +12,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
+import java.io.File
+import java.io.FileOutputStream
 
 @Composable
 fun AddDialog(
     onDismiss: () -> Unit,
-    onSave: (String, String, String, String, String, String, String, String, Int) -> Unit
+    onSave: (String, String, String, String, String, String, String, String, Int, () -> Unit) -> Unit
 ) {
     var name by remember { mutableStateOf("") }
     var model by remember { mutableStateOf("") }
@@ -27,68 +29,88 @@ fun AddDialog(
     var photo by remember { mutableStateOf("") }
     var box by remember { mutableStateOf("Короб 1") }
     var quantity by remember { mutableStateOf("1") }
+    var saving by remember { mutableStateOf(false) }
+    var scanMessage by remember { mutableStateOf("Сначала укажи коробку, затем сканируй товары по одному.") }
 
     val context = LocalContext.current
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (uri != null) {
+    val scanner = remember { GmsBarcodeScanning.getClient(context) }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap: Bitmap? ->
+        if (bitmap != null) {
             try {
-                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            } catch (_: Exception) {
+                val file = File(context.cacheDir, "stock_photo_${System.currentTimeMillis()}.jpg")
+                FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.JPEG, 88, it) }
+                photo = Uri.fromFile(file).toString()
+            } catch (e: Exception) {
+                scanMessage = "Не удалось сохранить фото: ${e.message}"
             }
-            photo = uri.toString()
         }
     }
-    val scanner = remember { GmsBarcodeScanning.getClient(context) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Новый товар") },
+        title = { Text("Разбор коробки") },
         text = {
             LazyColumn(
-                modifier = Modifier.heightIn(max = 550.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                modifier = Modifier.heightIn(max = 570.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp)
             ) {
-                item { Field("Название *", name) { name = it } }
+                item {
+                    Text("Номер коробки", style = MaterialTheme.typography.labelLarge)
+                    Field("Например, Короб 7", box) { box = it }
+                }
+                item {
+                    Button(
+                        onClick = {
+                            scanner.startScan()
+                                .addOnSuccessListener { result ->
+                                    barcode = result.rawValue ?: ""
+                                    scanMessage = if (barcode.isBlank()) "Штрихкод не распознан. Попробуй ещё раз." else "Штрихкод считан. Заполни название и сохрани товар."
+                                }
+                                .addOnFailureListener { scanMessage = "Сканирование не удалось: ${it.message}" }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !saving && box.isNotBlank()
+                    ) { Text("Сканировать этикетку") }
+                }
+                item { Text(scanMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary) }
+                item { Field("Название товара *", name) { name = it } }
                 item { Field("Модель", model) { model = it } }
                 item { Field("Производитель", maker) { maker = it } }
                 item { Field("Артикул", article) { article = it } }
-                item {
-                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        Box(Modifier.weight(1f)) {
-                            Field("Штрихкод", barcode) { barcode = it }
-                        }
-                        TextButton(onClick = {
-                            scanner.startScan().addOnSuccessListener { result ->
-                                barcode = result.rawValue ?: barcode
-                            }
-                        }) {
-                            Text("Сканировать")
-                        }
-                    }
-                }
+                item { Field("Штрихкод", barcode) { barcode = it } }
                 item { Field("Описание", description) { description = it } }
-                item { Field("Короб", box) { box = it } }
-                item { Field("Количество", quantity) { quantity = it.filter(Char::isDigit) } }
+                item { Field("Количество в этой коробке", quantity) { quantity = it.filter(Char::isDigit) } }
                 item {
-                    OutlinedButton(
-                        onClick = { picker.launch(arrayOf("image/*")) },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(if (photo.isBlank()) "Выбрать фото" else "Фото выбрано")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(onClick = { camera.launch(null) }, modifier = Modifier.weight(1f), enabled = !saving) {
+                            Text("Сделать фото")
+                        }
+                        OutlinedButton(onClick = { photo = ""; scanMessage = "Фото пропущено." }, modifier = Modifier.weight(1f), enabled = !saving) {
+                            Text("Пропустить фото")
+                        }
                     }
+                    if (photo.isNotBlank()) Text("Фото сделано", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                }
+                item {
+                    Text("После сохранения форма очистится, номер коробки останется. Можно сразу сканировать следующий товар.", style = MaterialTheme.typography.bodySmall)
                 }
             }
         },
         confirmButton = {
             TextButton(
-                enabled = name.isNotBlank() && (quantity.toIntOrNull() ?: 0) > 0,
+                enabled = !saving && name.isNotBlank() && box.isNotBlank() && (quantity.toIntOrNull() ?: 0) > 0,
                 onClick = {
-                    onSave(name, model, maker, article, barcode, description, photo, box, quantity.toInt())
+                    saving = true
+                    onSave(name, model, maker, article, barcode, description, photo, box, quantity.toInt()) {
+                        name = ""; model = ""; maker = ""; article = ""; barcode = ""; description = ""; photo = ""; quantity = "1"
+                        saving = false
+                        scanMessage = "Товар сохранён. Можно сканировать следующий."
+                    }
                 }
-            ) { Text("Сохранить") }
+            ) { Text(if (saving) "Сохранение…" else "Сохранить и следующий") }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Отмена") }
+            TextButton(onClick = onDismiss) { Text("Завершить разбор") }
         }
     )
 }
@@ -110,44 +132,23 @@ fun MoveDialog(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(product.name)
                 Row {
-                    FilterChip(
-                        selected = incoming,
-                        onClick = { incoming = true },
-                        label = { Text("Приход") }
-                    )
+                    FilterChip(selected = incoming, onClick = { incoming = true }, label = { Text("Приход") })
                     Spacer(Modifier.width(8.dp))
-                    FilterChip(
-                        selected = !incoming,
-                        onClick = { incoming = false },
-                        label = { Text("Расход") }
-                    )
+                    FilterChip(selected = !incoming, onClick = { incoming = false }, label = { Text("Расход") })
                 }
                 Field("Короб", box) { box = it }
                 Field("Количество", quantity) { quantity = it.filter(Char::isDigit) }
-                if (!incoming) {
-                    Text("Остаток в коробе: ${product.boxes.firstOrNull { it.first == box }?.second ?: 0}")
-                }
+                if (!incoming) Text("Остаток в коробе: ${product.boxes.firstOrNull { it.first == box }?.second ?: 0}")
             }
         },
         confirmButton = {
-            TextButton(
-                enabled = box.isNotBlank() && (quantity.toIntOrNull() ?: 0) > 0,
-                onClick = { onApply(box, quantity.toInt(), incoming) }
-            ) { Text("Провести") }
+            TextButton(enabled = box.isNotBlank() && (quantity.toIntOrNull() ?: 0) > 0, onClick = { onApply(box, quantity.toInt(), incoming) }) { Text("Провести") }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Отмена") }
-        }
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } }
     )
 }
 
 @Composable
 fun Field(label: String, value: String, onChange: (String) -> Unit) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onChange,
-        modifier = Modifier.fillMaxWidth(),
-        label = { Text(label) },
-        singleLine = true
-    )
+    OutlinedTextField(value = value, onValueChange = onChange, modifier = Modifier.fillMaxWidth(), label = { Text(label) }, singleLine = true)
 }
