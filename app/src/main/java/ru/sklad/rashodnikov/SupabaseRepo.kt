@@ -11,6 +11,9 @@ import org.json.JSONObject
 import java.net.URLEncoder
 import java.io.File
 import android.net.Uri
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import java.io.ByteArrayOutputStream
 
 private const val BASE_URL = "https://fzgqqyzgoubrhwfezxpc.supabase.co"
 private const val PUBLIC_KEY = "sb_publishable_0K4MqgAStWWdmPkCzH7eYw_EjDlPV-L"
@@ -89,6 +92,37 @@ class SupabaseRepo {
             Product(p.getLong("id"),p.optString("name"),p.optString("model"),p.optString("manufacturer"),p.optString("article"),p.optString("barcode"),p.optString("description"),p.optString("label_photo_path"),p.optString("product_photo_path"),bs.sumOf{it.second},bs)
         }
     }
+    private fun compressPhoto(file: File): ByteArray {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        var sample = 1
+        while (bounds.outWidth / sample > 1600 || bounds.outHeight / sample > 1600) sample *= 2
+        val options = BitmapFactory.Options().apply { inSampleSize = sample }
+        val bitmap = BitmapFactory.decodeFile(file.absolutePath, options)
+            ?: throw IllegalStateException("Не удалось прочитать фотографию")
+        var current = bitmap
+        try {
+            var quality = 82
+            var bytes: ByteArray
+            while (true) {
+                val output = ByteArrayOutputStream()
+                current.compress(Bitmap.CompressFormat.JPEG, quality, output)
+                bytes = output.toByteArray()
+                if (bytes.size <= 900 * 1024) return bytes
+                if (quality > 55) quality -= 7
+                else if (current.width > 900 || current.height > 900) {
+                    val scaled = Bitmap.createScaledBitmap(current, (current.width * 0.8f).toInt().coerceAtLeast(1), (current.height * 0.8f).toInt().coerceAtLeast(1), true)
+                    if (current !== bitmap) current.recycle()
+                    current = scaled
+                    quality = 72
+                } else return bytes
+            }
+        } finally {
+            if (current !== bitmap) current.recycle()
+            bitmap.recycle()
+        }
+    }
+
     private suspend fun uploadPhoto(photoPath: String): String = withContext(Dispatchers.IO) {
         if (photoPath.isBlank()) return@withContext ""
         if (!photoPath.startsWith("file:")) return@withContext photoPath
@@ -102,7 +136,7 @@ class SupabaseRepo {
             .addHeader("Authorization", "Bearer $PUBLIC_KEY")
             .addHeader("Content-Type", "image/jpeg")
             .addHeader("x-upsert", "true")
-            .post(file.readBytes().toRequestBody("image/jpeg".toMediaType()))
+            .post(compressPhoto(file).toRequestBody("image/jpeg".toMediaType()))
             .build()
         client.newCall(upload).execute().use { response ->
             val responseText = response.body?.string().orEmpty()
