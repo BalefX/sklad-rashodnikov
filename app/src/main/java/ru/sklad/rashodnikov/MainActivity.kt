@@ -48,6 +48,7 @@ class MainActivity : ComponentActivity() {
  val repo= remember { SupabaseRepo() }; val scope= rememberCoroutineScope(); val context= androidx.compose.ui.platform.LocalContext.current
  var tab by remember { mutableIntStateOf(0) }; var query by remember { mutableStateOf("") }
  val clipboard = LocalClipboardManager.current
+ var error by remember { mutableStateOf<String?>(null) }
  val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri: Uri? ->
    if (uri != null) scope.launch {
      try {
@@ -73,7 +74,7 @@ class MainActivity : ComponentActivity() {
  var products by remember { mutableStateOf<List<Product>>(emptyList()) }; var ops by remember { mutableStateOf<List<Operation>>(emptyList()) }
  var selected by remember { mutableStateOf<Product?>(null) }; var deleteConfirm by remember { mutableStateOf<Product?>(null) }; var addOpen by remember { mutableStateOf(false) }; var moveOpen by remember { mutableStateOf<Product?>(null) }
  var duplicate by remember { mutableStateOf<Product?>(null) }; var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
- var error by remember { mutableStateOf<String?>(null) }; var busy by remember { mutableStateOf(false) }
+ var busy by remember { mutableStateOf(false) }
  suspend fun reload() { busy=true; try { products=repo.products(query); if(tab==1) ops=repo.operations(); selected?.let { chosen -> selected=products.firstOrNull { it.id==chosen.id } } } catch(e:CancellationException) { throw e } catch(e:Exception) { error=e.message ?: "Ошибка соединения" } finally { busy=false } }
  LaunchedEffect(query,tab) { while(true) { try { products=repo.products(query); if(tab==1) ops=repo.operations(); selected?.let { chosen -> selected=products.firstOrNull { it.id==chosen.id } } } catch(e:CancellationException) { throw e } catch(e:Exception) { error=e.message ?: "Ошибка соединения" }; delay(15000) } }
  Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFFF8F5FC),Color(0xFFEDE7F6),Color(0xFFF4F1F8))))) {
