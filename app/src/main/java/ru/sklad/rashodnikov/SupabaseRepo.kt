@@ -39,7 +39,7 @@ class SupabaseRepo {
     }
     suspend fun products(search: String = ""): List<Product> = withContext(Dispatchers.IO) {
         val q = "select=id,name,model,manufacturer,article,barcode,description,label_photo_path,product_photo_path,boxes(box_name,stock_balances(quantity))&order=barcode.asc.nullslast,article.asc.nullslast,name.asc"
-        val filter = if (search.isBlank()) "" else "&or=(name.ilike.*${enc(search)}*,model.ilike.*${enc(search)}*,article.ilike.*${enc(search)}*,barcode.ilike.*${enc(search)}*)"
+        val filter = if (search.isBlank()) "" else "&or=(name.ilike.*${enc(search)}*,model.ilike.*${enc(search)}*,article.ilike.*${enc(search)}*,barcode.ilike.*${enc(search)}*,description.ilike.*${enc(search)}*)"
         val arr = JSONArray(request("products?$q$filter"))
         buildList {
             for (i in 0 until arr.length()) {
