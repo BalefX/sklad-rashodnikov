@@ -104,15 +104,18 @@ fun AddDialog(
                 }
                 item { Field("Количество в этой коробке", quantity) { quantity = it.filter(Char::isDigit) } }
                 item {
+                    Text("Фото этикетки", style = MaterialTheme.typography.labelLarge)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        OutlinedButton(onClick = { camera.launch(null) }, modifier = Modifier.weight(1f), enabled = !saving) {
-                            Text("Сделать фото")
-                        }
-                        OutlinedButton(onClick = { photo = ""; scanMessage = "Фото пропущено." }, modifier = Modifier.weight(1f), enabled = !saving) {
-                            Text("Пропустить фото")
-                        }
+                        OutlinedButton(onClick = { photoTarget = "label"; camera.launch(null) }, modifier = Modifier.weight(1f), enabled = !saving) { Text("Снять этикетку") }
+                        OutlinedButton(onClick = { labelPhoto = ""; scanMessage = "Фото этикетки пропущено." }, modifier = Modifier.weight(1f), enabled = !saving) { Text("Пропустить") }
                     }
-                    if (photo.isNotBlank()) Text("Фото сделано", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    if (labelPhoto.isNotBlank()) Text("Этикетка сфотографирована", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    Text("Фото товара", style = MaterialTheme.typography.labelLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(onClick = { photoTarget = "product"; camera.launch(null) }, modifier = Modifier.weight(1f), enabled = !saving) { Text("Снять товар") }
+                        OutlinedButton(onClick = { productPhoto = ""; scanMessage = "Фото товара пропущено." }, modifier = Modifier.weight(1f), enabled = !saving) { Text("Пропустить") }
+                    }
+                    if (productPhoto.isNotBlank()) Text("Фото товара сделано", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                 }
                 item {
                     Text("После сохранения форма очистится, номер коробки останется. Можно сразу сканировать следующий товар.", style = MaterialTheme.typography.bodySmall)
@@ -124,8 +127,8 @@ fun AddDialog(
                 enabled = !saving && name.isNotBlank() && box.isNotBlank() && (quantity.toIntOrNull() ?: 0) > 0,
                 onClick = {
                     saving = true
-                    onSave(name, model, maker, article, barcode, description, photo, box, quantity.toInt()) {
-                        name = ""; model = ""; maker = ""; article = ""; barcode = ""; description = ""; photo = ""; quantity = "1"
+                    onSave(name, model, maker, article, barcode, description, labelPhoto, productPhoto, box, quantity.toInt()) {
+                        name = ""; model = ""; maker = ""; article = ""; barcode = ""; description = ""; labelPhoto = ""; productPhoto = ""; quantity = "1"
                         saving = false
                         scanMessage = "Товар сохранён. Можно сканировать следующий."
                     }
