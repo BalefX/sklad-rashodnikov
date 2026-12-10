@@ -40,12 +40,15 @@ class MainActivity : ComponentActivity() {
  var selected by remember { mutableStateOf<Product?>(null) }; var deleteConfirm by remember { mutableStateOf<Product?>(null) }; var addOpen by remember { mutableStateOf(false) }; var moveOpen by remember { mutableStateOf<Product?>(null) }
  var duplicate by remember { mutableStateOf<Product?>(null) }; var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
  var error by remember { mutableStateOf<String?>(null) }; var busy by remember { mutableStateOf(false) }
- fun reload() { scope.launch { busy=true; try { products=repo.products(query); if(tab==1) ops=repo.operations(); selected?.let { chosen -> selected=products.firstOrNull { it.id==chosen.id } } } catch(e:Exception) { error=e.message ?: "Ошибка соединения" } finally { busy=false } } }
+ suspend fun reload() { busy=true; try { products=repo.products(query); if(tab==1) ops=repo.operations(); selected?.let { chosen -> selected=products.firstOrNull { it.id==chosen.id } } } catch(e:Exception) { error=e.message ?: "Ошибка соединения" } finally { busy=false } }
  LaunchedEffect(query,tab) { while(true) { try { products=repo.products(query); if(tab==1) ops=repo.operations(); selected?.let { chosen -> selected=products.firstOrNull { it.id==chosen.id } } } catch(e:Exception) { error=e.message ?: "Ошибка соединения" }; delay(15000) } }
- Scaffold(topBar={ TopAppBar(title={ Column { Text("Склад расходников",fontWeight=FontWeight.Bold); Text("Общая облачная база",style=MaterialTheme.typography.labelSmall) } },actions={ IconButton(onClick={addOpen=true}) { Icon(Icons.Default.Add,"Добавить товар") } }) },bottomBar={ NavigationBar { NavigationBarItem(tab==0,{tab=0;selected=null},icon={Icon(Icons.Default.Inventory2,null)},label={Text("Каталог")}); NavigationBarItem(tab==1,{tab=1;selected=null},icon={Icon(Icons.Default.History,null)},label={Text("Операции")}) } }) { padding ->
+ Scaffold(topBar={ TopAppBar(title={ Column { Text("Склад расходников",fontWeight=FontWeight.Bold); Text("Общая облачная база",style=MaterialTheme.typography.labelSmall) } },actions={ }) },bottomBar={ NavigationBar { NavigationBarItem(tab==0,{tab=0;selected=null},icon={Icon(Icons.Default.Inventory2,null)},label={Text("Каталог")}); NavigationBarItem(tab==1,{tab=1;selected=null},icon={Icon(Icons.Default.History,null)},label={Text("Операции")}) } }) { padding ->
  Column(Modifier.fillMaxSize().padding(padding).padding(horizontal=16.dp)) {
  if(tab==0 && selected==null) {
- OutlinedTextField(query,{query=it},Modifier.fillMaxWidth().padding(top=8.dp,bottom=10.dp),placeholder={Text("Название, описание, партномер, штрихкод")},leadingIcon={Icon(Icons.Default.Search,null)},singleLine=true,shape=RoundedCornerShape(14.dp))
+ OutlinedTextField(query,{query=it},Modifier.fillMaxWidth().padding(top=8.dp,bottom=8.dp),leadingIcon={Icon(Icons.Default.Search,null)},singleLine=true,shape=RoundedCornerShape(16.dp))
+ Button(onClick={addOpen=true},modifier=Modifier.fillMaxWidth().padding(bottom=12.dp),shape=RoundedCornerShape(16.dp),contentPadding=PaddingValues(vertical=14.dp)) {
+   Icon(Icons.Default.Add,null); Spacer(Modifier.width(8.dp)); Text("Добавить товар",style=MaterialTheme.typography.titleMedium)
+ }
  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text("Товары",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold);Text("${products.size} позиций")}
  if(busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical=8.dp))
  if(products.isEmpty()&&!busy) Box(Modifier.fillMaxWidth().padding(40.dp),contentAlignment=Alignment.Center){Column(horizontalAlignment=Alignment.CenterHorizontally){Text("Каталог пуст");Button(onClick={addOpen=true}){Text("Добавить первый товар")}}}
