@@ -40,11 +40,14 @@ fun AddDialog(
 
     val context = LocalContext.current
     var pendingPhotoFile by remember { mutableStateOf<File?>(null) }
+    var labelPhotoFile by remember { mutableStateOf<File?>(null) }
+    var productPhotoFile by remember { mutableStateOf<File?>(null) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
         val file = pendingPhotoFile
         if (success && file != null && file.exists()) {
             val uri = Uri.fromFile(file).toString()
             if (photoTarget == "label") {
+                labelPhotoFile = file
                 labelPhoto = uri
                 scanMessage = "Фото этикетки сделано. Распознаю текст…"
                 val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
@@ -71,6 +74,7 @@ fun AddDialog(
                         recognizer.close()
                     }
             } else {
+                productPhotoFile = file
                 productPhoto = uri
                 scanMessage = "Фото товара сделано."
             }
@@ -109,15 +113,15 @@ fun AddDialog(
                     Text("Фото этикетки", style = MaterialTheme.typography.labelLarge)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         OutlinedButton(onClick = { takePhoto("label") }, modifier = Modifier.weight(1f), enabled = !saving) { Text("Снять этикетку") }
-                        OutlinedButton(onClick = { labelPhoto = ""; scanMessage = "Фото этикетки пропущено." }, modifier = Modifier.weight(1f), enabled = !saving) { Text("Пропустить") }
+                        OutlinedButton(onClick = { labelPhoto = ""; labelPhotoFile = null; scanMessage = "Фото этикетки пропущено." }, modifier = Modifier.weight(1f), enabled = !saving) { Text("Пропустить") }
                     }
-                    if (labelPhoto.isNotBlank()) { Text("Этикетка сфотографирована", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary); OutlinedButton(onClick = { savePhotoToGallery(context, pendingPhotoFile, "Этикетка") }) { Text("Сохранить фото на телефон") } }
+                    if (labelPhoto.isNotBlank()) { Text("Этикетка сфотографирована", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary); OutlinedButton(onClick = { savePhotoToGallery(context, labelPhotoFile, "Этикетка") }) { Text("Сохранить фото на телефон") } }
                     Text("Фото товара", style = MaterialTheme.typography.labelLarge)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         OutlinedButton(onClick = { takePhoto("product") }, modifier = Modifier.weight(1f), enabled = !saving) { Text("Снять товар") }
-                        OutlinedButton(onClick = { productPhoto = ""; scanMessage = "Фото товара пропущено." }, modifier = Modifier.weight(1f), enabled = !saving) { Text("Пропустить") }
+                        OutlinedButton(onClick = { productPhoto = ""; productPhotoFile = null; scanMessage = "Фото товара пропущено." }, modifier = Modifier.weight(1f), enabled = !saving) { Text("Пропустить") }
                     }
-                    if (productPhoto.isNotBlank()) { Text("Фото товара сделано", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary); OutlinedButton(onClick = { savePhotoToGallery(context, pendingPhotoFile, "Товар") }) { Text("Сохранить фото на телефон") } }
+                    if (productPhoto.isNotBlank()) { Text("Фото товара сделано", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary); OutlinedButton(onClick = { savePhotoToGallery(context, productPhotoFile, "Товар") }) { Text("Сохранить фото на телефон") } }
                 }
                 item {
                     Text("После сохранения форма очистится, номер коробки останется. Можно сразу сканировать следующий товар.", style = MaterialTheme.typography.bodySmall)
@@ -130,7 +134,7 @@ fun AddDialog(
                 onClick = {
                     saving = true
                     onSave(name, "", maker, name.ifBlank { article }, barcode, description, labelPhoto, productPhoto, box) {
-                        name = ""; model = ""; maker = ""; article = ""; barcode = ""; description = ""; labelPhoto = ""; productPhoto = ""
+                        name = ""; model = ""; maker = ""; article = ""; barcode = ""; description = ""; labelPhoto = ""; productPhoto = ""; labelPhotoFile = null; productPhotoFile = null
                         saving = false
                         scanMessage = "Товар сохранён. Можно сканировать следующий."
                     }
