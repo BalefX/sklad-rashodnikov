@@ -119,6 +119,21 @@ class SupabaseRepo {
         }
     }
 
+    suspend fun addPhotos(productId: Long, photoPaths: List<String>) = withContext(Dispatchers.IO) {
+        val cloudPhotos = photoPaths.map { uploadPhoto(it) }.filter { it.isNotBlank() }
+        if (cloudPhotos.isEmpty()) return@withContext
+        val rows = JSONArray()
+        cloudPhotos.forEachIndexed { index, url -> rows.put(JSONObject().put("product_id", productId).put("photo_path", url).put("sort_order", System.currentTimeMillis().toInt() + index)) }
+        val uploadRows = Request.Builder().url("$BASE_URL/rest/v1/product_photos")
+            .addHeader("apikey", PUBLIC_KEY).addHeader("Authorization", "Bearer $PUBLIC_KEY")
+            .addHeader("Content-Type", "application/json").addHeader("Prefer", "return=minimal")
+            .post(rows.toString().toRequestBody(JSON_TYPE)).build()
+        client.newCall(uploadRows).execute().use { response ->
+            val bodyText = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("Не удалось добавить фотографии: HTTP ${response.code}: $bodyText")
+        }
+    }
+
     suspend fun addProduct(name:String, model:String, maker:String, article:String, barcode:String, description:String, photoPaths:List<String>, box:String): Long = withContext(Dispatchers.IO) {
         val cloudPhotos = photoPaths.map { uploadPhoto(it) }.filter { it.isNotBlank() }
         val body=JSONObject().apply { put("p_name",name); put("p_model",model); put("p_manufacturer",maker); put("p_article",article); put("p_barcode",barcode); put("p_description",description); put("p_box_name",box) }
