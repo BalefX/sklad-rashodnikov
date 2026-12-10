@@ -80,6 +80,46 @@ grant execute on function public.move_stock(bigint,text,integer,text) to anon,au
 grant usage on schema public to anon, authenticated;
 grant select on public.products, public.boxes, public.stock_balances, public.stock_movements to anon, authenticated;
 grant usage, select on all sequences in schema public to anon, authenticated;
+alter table public.products add column if not exists label_photo_path text not null default '';
+alter table public.products add column if not exists product_photo_path text not null default '';
+
+create or replace function public.add_stock_product(
+ p_name text,p_model text default '',p_manufacturer text default '',p_article text default '',
+ p_barcode text default '',p_description text default '',p_label_photo_path text default '',p_product_photo_path text default '',
+ p_box_name text default 'Короб 1'
+) returns bigint language plpgsql security definer set search_path=public as $
+declare v_product_id bigint; v_box_id bigint; v_existing bigint;
+begin
+ if length(trim(coalesce(p_name,'')))=0 then raise exception 'Не указано название'; end if;
+ if coalesce(p_article,'')<>'' then
+   select id into v_existing from products where lower(article)=lower(trim(p_article)) limit 1;
+ end if;
+ if v_existing is null and coalesce(p_barcode,'')<>'' then
+   select id into v_existing from products where barcode=trim(p_barcode) limit 1;
+ end if;
+ if v_existing is not null then
+   perform public.move_stock(v_existing,p_box_name,1,'Приход');
+   return v_existing;
+ end if;
+ insert into products(name,model,manufacturer,article,barcode,description,label_photo_path,product_photo_path)
+ values(trim(p_name),coalesce(p_model,''),coalesce(p_manufacturer,''),trim(coalesce(p_article,'')),trim(coalesce(p_barcode,'')),coalesce(p_description,''),coalesce(p_label_photo_path,''),coalesce(p_product_photo_path,'')) returning id into v_product_id;
+ insert into boxes(product_id,box_name) values(v_product_id,coalesce(nullif(trim(p_box_name),''),'Без короба')) returning id into v_box_id;
+ insert into stock_balances(box_id,quantity) values(v_box_id,1);
+ insert into stock_movements(product_id,box_id,operation,quantity) values(v_product_id,v_box_id,'Приход',1);
+ return v_product_id;
+end $;
+
+create or replace function public.delete_stock_product(p_product_id bigint)
+returns void language plpgsql security definer set search_path=public as $
+begin
+ delete from stock_movements where product_id=p_product_id;
+ delete from stock_balances where box_id in (select id from boxes where product_id=p_product_id);
+ delete from boxes where product_id=p_product_id;
+ delete from products where id=p_product_id;
+end $;
+revoke all on function public.delete_stock_product(bigint) from public;
+grant execute on function public.delete_stock_product(bigint) to anon,authenticated;
+
 -- Shared public photo storage for the stock app.
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('stock-photos', 'stock-photos', true, 5242880, array['image/jpeg'])
