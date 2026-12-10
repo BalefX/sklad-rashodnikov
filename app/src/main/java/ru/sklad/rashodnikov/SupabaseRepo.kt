@@ -102,6 +102,14 @@ class SupabaseRepo {
         "$BASE_URL/storage/v1/object/public/stock-photos/$objectName"
     }
 
+    suspend fun downloadPhoto(url: String): ByteArray = withContext(Dispatchers.IO) {
+        val request = Request.Builder().url(url).get().build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw IllegalStateException("Не удалось скачать фото: HTTP ${response.code}")
+            response.body?.bytes() ?: throw IllegalStateException("Пустой файл фотографии")
+        }
+    }
+
     suspend fun addProduct(name:String, model:String, maker:String, article:String, barcode:String, description:String, labelPhotoPath:String, productPhotoPath:String, box:String): Long = withContext(Dispatchers.IO) {
         val cloudLabel = uploadPhoto(labelPhotoPath)
         val cloudProduct = uploadPhoto(productPhotoPath)
