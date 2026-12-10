@@ -87,7 +87,7 @@ create or replace function public.add_stock_product(
  p_name text,p_model text default '',p_manufacturer text default '',p_article text default '',
  p_barcode text default '',p_description text default '',p_label_photo_path text default '',p_product_photo_path text default '',
  p_box_name text default 'Короб 1'
-) returns bigint language plpgsql security definer set search_path=public as $
+) returns bigint language plpgsql security definer set search_path=public as $func$
 declare v_product_id bigint; v_box_id bigint; v_existing bigint;
 begin
  if length(trim(coalesce(p_name,'')))=0 then raise exception 'Не указано название'; end if;
@@ -107,7 +107,7 @@ begin
  insert into stock_balances(box_id,quantity) values(v_box_id,1);
  insert into stock_movements(product_id,box_id,operation,quantity) values(v_product_id,v_box_id,'Приход',1);
  return v_product_id;
-end $;
+end $func$;
 
 create or replace function public.delete_stock_product(p_product_id bigint)
 returns void language plpgsql security definer set search_path=public as $
