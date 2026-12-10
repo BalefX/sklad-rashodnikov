@@ -1,6 +1,9 @@
 package ru.sklad.rashodnikov
 
 import android.net.Uri
+import android.content.ContentValues
+import android.provider.MediaStore
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.FileProvider
@@ -11,7 +14,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
@@ -37,7 +39,6 @@ fun AddDialog(
     var scanMessage by remember { mutableStateOf("Сначала укажи коробку, затем сканируй товары по одному.") }
 
     val context = LocalContext.current
-    val scanner = remember { GmsBarcodeScanning.getClient(context) }
     var pendingPhotoFile by remember { mutableStateOf<File?>(null) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
         val file = pendingPhotoFile
@@ -87,7 +88,7 @@ fun AddDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Разбор коробки") },
+        title = { Text("Добавление / сканирование товара") },
         text = {
             LazyColumn(
                 modifier = Modifier.heightIn(max = 570.dp),
@@ -97,25 +98,9 @@ fun AddDialog(
                     Text("Номер коробки", style = MaterialTheme.typography.labelLarge)
                     Field("Например, Короб 7", box) { box = it }
                 }
-                item {
-                    Button(
-                        onClick = {
-                            scanner.startScan()
-                                .addOnSuccessListener { result ->
-                                    barcode = result.rawValue ?: ""
-                                    scanMessage = if (barcode.isBlank()) "Штрихкод не распознан. Попробуй ещё раз." else "Штрихкод считан. Заполни название и сохрани товар."
-                                }
-                                .addOnFailureListener { scanMessage = "Сканирование не удалось: ${it.message}" }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = !saving && box.isNotBlank()
-                    ) { Text("Сканировать этикетку") }
-                }
                 item { Text(scanMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary) }
-                item { Field("Название / партномер *", name) { name = it } }
-                item { Field("Модель", model) { model = it } }
+                item { Field("Название / партномер *", name) { name = it; article = it } }
                 item { Field("Производитель", maker) { maker = it } }
-                item { Field("Партномер", article) { article = it } }
                 item { Field("Штрихкод", barcode) { barcode = it } }
                 item {
                     OutlinedTextField(value = description, onValueChange = { description = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Весь текст с этикетки / описание") }, minLines = 3)
@@ -126,13 +111,13 @@ fun AddDialog(
                         OutlinedButton(onClick = { takePhoto("label") }, modifier = Modifier.weight(1f), enabled = !saving) { Text("Снять этикетку") }
                         OutlinedButton(onClick = { labelPhoto = ""; scanMessage = "Фото этикетки пропущено." }, modifier = Modifier.weight(1f), enabled = !saving) { Text("Пропустить") }
                     }
-                    if (labelPhoto.isNotBlank()) Text("Этикетка сфотографирована", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    if (labelPhoto.isNotBlank()) { Text("Этикетка сфотографирована", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary); OutlinedButton(onClick = { savePhotoToGallery(context, pendingPhotoFile, "Этикетка") }) { Text("Сохранить фото на телефон") } }
                     Text("Фото товара", style = MaterialTheme.typography.labelLarge)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         OutlinedButton(onClick = { takePhoto("product") }, modifier = Modifier.weight(1f), enabled = !saving) { Text("Снять товар") }
                         OutlinedButton(onClick = { productPhoto = ""; scanMessage = "Фото товара пропущено." }, modifier = Modifier.weight(1f), enabled = !saving) { Text("Пропустить") }
                     }
-                    if (productPhoto.isNotBlank()) Text("Фото товара сделано", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    if (productPhoto.isNotBlank()) { Text("Фото товара сделано", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary); OutlinedButton(onClick = { savePhotoToGallery(context, pendingPhotoFile, "Товар") }) { Text("Сохранить фото на телефон") } }
                 }
                 item {
                     Text("После сохранения форма очистится, номер коробки останется. Можно сразу сканировать следующий товар.", style = MaterialTheme.typography.bodySmall)
@@ -144,7 +129,7 @@ fun AddDialog(
                 enabled = !saving && name.isNotBlank() && box.isNotBlank(),
                 onClick = {
                     saving = true
-                    onSave(name, model, maker, article, barcode, description, labelPhoto, productPhoto, box) {
+                    onSave(name, "", maker, name.ifBlank { article }, barcode, description, labelPhoto, productPhoto, box) {
                         name = ""; model = ""; maker = ""; article = ""; barcode = ""; description = ""; labelPhoto = ""; productPhoto = ""
                         saving = false
                         scanMessage = "Товар сохранён. Можно сканировать следующий."
@@ -194,4 +179,14 @@ fun MoveDialog(
 @Composable
 fun Field(label: String, value: String, onChange: (String) -> Unit) {
     OutlinedTextField(value = value, onValueChange = onChange, modifier = Modifier.fillMaxWidth(), label = { Text(label) }, singleLine = true)
+}
+
+private fun savePhotoToGallery(context: android.content.Context, file: File?, title: String) {
+ if (file == null || !file.exists()) { Toast.makeText(context, "Файл фотографии не найден", Toast.LENGTH_SHORT).show(); return }
+ try {
+  val values = ContentValues().apply { put(MediaStore.Images.Media.DISPLAY_NAME, "Sklad_" + title + "_" + System.currentTimeMillis() + ".jpg"); put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg"); put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Склад расходников") }
+  val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: throw IllegalStateException("Не удалось создать файл в галерее")
+  context.contentResolver.openOutputStream(uri)?.use { output -> file.inputStream().use { input -> input.copyTo(output) } } ?: throw IllegalStateException("Не удалось записать фотографию")
+  Toast.makeText(context, "Фото сохранено в галерею телефона", Toast.LENGTH_SHORT).show()
+ } catch (e: Exception) { Toast.makeText(context, "Не удалось сохранить фото: " + e.message, Toast.LENGTH_LONG).show() }
 }
