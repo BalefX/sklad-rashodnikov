@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -47,8 +48,8 @@ class MainActivity : ComponentActivity() {
  var selected by remember { mutableStateOf<Product?>(null) }; var deleteConfirm by remember { mutableStateOf<Product?>(null) }; var addOpen by remember { mutableStateOf(false) }; var moveOpen by remember { mutableStateOf<Product?>(null) }
  var duplicate by remember { mutableStateOf<Product?>(null) }; var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
  var error by remember { mutableStateOf<String?>(null) }; var busy by remember { mutableStateOf(false) }
- suspend fun reload() { busy=true; try { products=repo.products(query); if(tab==1) ops=repo.operations(); selected?.let { chosen -> selected=products.firstOrNull { it.id==chosen.id } } } catch(e:Exception) { error=e.message ?: "Ошибка соединения" } finally { busy=false } }
- LaunchedEffect(query,tab) { while(true) { try { products=repo.products(query); if(tab==1) ops=repo.operations(); selected?.let { chosen -> selected=products.firstOrNull { it.id==chosen.id } } } catch(e:Exception) { error=e.message ?: "Ошибка соединения" }; delay(15000) } }
+ suspend fun reload() { busy=true; try { products=repo.products(query); if(tab==1) ops=repo.operations(); selected?.let { chosen -> selected=products.firstOrNull { it.id==chosen.id } } } catch(e:CancellationException) { throw e } catch(e:Exception) { error=e.message ?: "Ошибка соединения" } finally { busy=false } }
+ LaunchedEffect(query,tab) { while(true) { try { products=repo.products(query); if(tab==1) ops=repo.operations(); selected?.let { chosen -> selected=products.firstOrNull { it.id==chosen.id } } } catch(e:CancellationException) { throw e } catch(e:Exception) { error=e.message ?: "Ошибка соединения" }; delay(15000) } }
  Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFFF8F5FC),Color(0xFFEDE7F6),Color(0xFFF4F1F8))))) {
  Scaffold(containerColor=Color.Transparent,topBar={ TopAppBar(colors=TopAppBarDefaults.topAppBarColors(containerColor=Color.Transparent),title={ Column { Text("Склад",fontWeight=FontWeight.Bold) } },actions={ }) },bottomBar={ NavigationBar(containerColor=Color(0xFFF0EAF7)) { NavigationBarItem(tab==0,{tab=0;selected=null},icon={Icon(Icons.Default.Inventory2,null)},label={Text("Каталог")}); NavigationBarItem(tab==1,{tab=1;selected=null},icon={Icon(Icons.Default.History,null)},label={Text("Операции")}) } }) { padding ->
  Column(Modifier.fillMaxSize().padding(padding).padding(horizontal=16.dp)) {
