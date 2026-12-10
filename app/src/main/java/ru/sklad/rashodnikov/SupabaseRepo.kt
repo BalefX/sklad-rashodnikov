@@ -17,7 +17,7 @@ private const val PUBLIC_KEY = "sb_publishable_0K4MqgAStWWdmPkCzH7eYw_EjDlPV-L"
 private val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
 
 data class Product(val id: Long, val name: String, val model: String, val maker: String,
-    val article: String, val barcode: String, val description: String, val photoPath: String, val total: Int,
+    val article: String, val barcode: String, val description: String, val labelPhotoPath: String, val productPhotoPath: String, val total: Int,
     val boxes: List<Pair<String,Int>>)
 data class Operation(val id: Long, val name: String, val type: String, val box: String,
     val qty: Int, val createdAt: String)
@@ -38,7 +38,7 @@ class SupabaseRepo {
         }
     }
     suspend fun products(search: String = ""): List<Product> = withContext(Dispatchers.IO) {
-        val q = "select=id,name,model,manufacturer,article,barcode,description,photo_path,boxes(box_name,stock_balances(quantity))&order=name.asc"
+        val q = "select=id,name,model,manufacturer,article,barcode,description,label_photo_path,product_photo_path,boxes(box_name,stock_balances(quantity))&order=name.asc"
         val filter = if (search.isBlank()) "" else "&or=(name.ilike.*${enc(search)}*,model.ilike.*${enc(search)}*,article.ilike.*${enc(search)}*,barcode.ilike.*${enc(search)}*)"
         val arr = JSONArray(request("products?$q$filter"))
         buildList {
@@ -52,7 +52,7 @@ class SupabaseRepo {
                     if (n != 0) balances += box.optString("box_name") to n
                 }
                 add(Product(p.getLong("id"),p.optString("name"),p.optString("model"),p.optString("manufacturer"),
-                    p.optString("article"),p.optString("barcode"),p.optString("description"),p.optString("photo_path"),balances.sumOf { it.second },balances))
+                    p.optString("article"),p.optString("barcode"),p.optString("description"),p.optString("label_photo_path"),p.optString("product_photo_path"),balances.sumOf { it.second },balances))
             }
         }
     }
@@ -70,11 +70,11 @@ class SupabaseRepo {
         if (article.isNotBlank()) conditions += "article.eq.${enc(article)}"
         if (barcode.isNotBlank()) conditions += "barcode.eq.${enc(barcode)}"
         if (conditions.isEmpty()) return@withContext null
-        val rows = JSONArray(request("products?select=id,name,model,manufacturer,article,barcode,description,photo_path,boxes(box_name,stock_balances(quantity))&or=(${conditions.joinToString(",")})&limit=1"))
+        val rows = JSONArray(request("products?select=id,name,model,manufacturer,article,barcode,description,label_photo_path,product_photo_path,boxes(box_name,stock_balances(quantity))&or=(${conditions.joinToString(",")})&limit=1"))
         if (rows.length()==0) null else {
             val p=rows.getJSONObject(0); val b=p.optJSONArray("boxes") ?: JSONArray(); val bs=mutableListOf<Pair<String,Int>>()
             for (i in 0 until b.length()) { val x=b.getJSONObject(i); val a=x.optJSONArray("stock_balances") ?: JSONArray(); var n=0; for(j in 0 until a.length()) n+=a.getJSONObject(j).optInt("quantity"); if(n!=0) bs+=x.optString("box_name") to n }
-            Product(p.getLong("id"),p.optString("name"),p.optString("model"),p.optString("manufacturer"),p.optString("article"),p.optString("barcode"),p.optString("description"),p.optString("photo_path"),bs.sumOf{it.second},bs)
+            Product(p.getLong("id"),p.optString("name"),p.optString("model"),p.optString("manufacturer"),p.optString("article"),p.optString("barcode"),p.optString("description"),p.optString("label_photo_path"),p.optString("product_photo_path"),bs.sumOf{it.second},bs)
         }
     }
     private suspend fun uploadPhoto(photoPath: String): String = withContext(Dispatchers.IO) {
@@ -99,11 +99,16 @@ class SupabaseRepo {
         "$BASE_URL/storage/v1/object/public/stock-photos/$objectName"
     }
 
-    suspend fun addProduct(name:String, model:String, maker:String, article:String, barcode:String, description:String, photoPath:String, box:String, qty:Int): Long = withContext(Dispatchers.IO) {
-        val cloudPhoto = uploadPhoto(photoPath)
-        val body=JSONObject().apply { put("p_name",name); put("p_model",model); put("p_manufacturer",maker); put("p_article",article); put("p_barcode",barcode); put("p_description",description); put("p_photo_path",cloudPhoto); put("p_box_name",box); put("p_quantity",qty) }
+    suspend fun addProduct(name:String, model:String, maker:String, article:String, barcode:String, description:String, labelPhotoPath:String, productPhotoPath:String, box:String): Long = withContext(Dispatchers.IO) {
+        val cloudLabel = uploadPhoto(labelPhotoPath)
+        val cloudProduct = uploadPhoto(productPhotoPath)
+        val body=JSONObject().apply { put("p_name",name); put("p_model",model); put("p_manufacturer",maker); put("p_article",article); put("p_barcode",barcode); put("p_description",description); put("p_label_photo_path",cloudLabel); put("p_product_photo_path",cloudProduct); put("p_box_name",box) }
         val result=request("rpc/add_stock_product","POST",body.toString())
         result.trim().trim('"').toLongOrNull() ?: throw IllegalStateException("Неожиданный ответ: $result")
+    }
+    suspend fun deleteProduct(productId:Long) = withContext(Dispatchers.IO) {
+        val body=JSONObject().put("p_product_id",productId)
+        request("rpc/delete_stock_product","POST",body.toString())
     }
     suspend fun move(productId:Long, box:String, qty:Int, incoming:Boolean) = withContext(Dispatchers.IO) {
         val body=JSONObject().apply { put("p_product_id",productId); put("p_box_name",box); put("p_quantity",qty); put("p_operation",if(incoming) "Приход" else "Расход") }
