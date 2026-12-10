@@ -7,6 +7,10 @@ import android.provider.MediaStore
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import android.net.Uri
+import java.time.LocalDate
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.animation.animateContentSize
@@ -44,6 +48,28 @@ class MainActivity : ComponentActivity() {
  val repo= remember { SupabaseRepo() }; val scope= rememberCoroutineScope(); val context= androidx.compose.ui.platform.LocalContext.current
  var tab by remember { mutableIntStateOf(0) }; var query by remember { mutableStateOf("") }
  val clipboard = LocalClipboardManager.current
+ val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri: Uri? ->
+   if (uri != null) scope.launch {
+     try {
+       val allProducts = repo.products("")
+       val header = listOf("Название", "Партномер", "Описание", "Штрихкод", "Количество всего", "Номер короба и остаток", "Производитель")
+       fun cell(value: String) = "\"" + value.replace("\"", "\"\"").replace("\\r", " ").replace("\\n", " ") + "\""
+       val rows = allProducts.map { p ->
+         listOf(p.name, p.article, p.description, p.barcode, p.total.toString(),
+           p.boxes.joinToString(" | ") { "${it.first}: ${it.second}" }, p.maker)
+       }
+       val csv = buildString {
+         append(header.joinToString(";") { cell(it) }).append("\\r\\n")
+         rows.forEach { row -> append(row.joinToString(";") { cell(it) }).append("\\r\\n") }
+       }
+       context.contentResolver.openOutputStream(uri)?.use { out ->
+         out.write(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()))
+         out.write(csv.toByteArray(Charsets.UTF_8))
+       } ?: throw IllegalStateException("Не удалось создать файл")
+       Toast.makeText(context, "Экспортировано товаров: ${allProducts.size}", Toast.LENGTH_LONG).show()
+     } catch (e: Exception) { error = e.message ?: "Не удалось выгрузить каталог" }
+   }
+ }
  var products by remember { mutableStateOf<List<Product>>(emptyList()) }; var ops by remember { mutableStateOf<List<Operation>>(emptyList()) }
  var selected by remember { mutableStateOf<Product?>(null) }; var deleteConfirm by remember { mutableStateOf<Product?>(null) }; var addOpen by remember { mutableStateOf(false) }; var moveOpen by remember { mutableStateOf<Product?>(null) }
  var duplicate by remember { mutableStateOf<Product?>(null) }; var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -59,7 +85,7 @@ class MainActivity : ComponentActivity() {
    Icon(Icons.Default.Add,null); Spacer(Modifier.width(8.dp)); Text("Добавить товар",style=MaterialTheme.typography.titleMedium)
  }
  Row(Modifier.fillMaxWidth().padding(bottom=8.dp),horizontalArrangement=Arrangement.SpaceBetween){Text("Товары",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold);Text("${products.size} позиций")}
- Row(Modifier.fillMaxWidth().padding(bottom=10.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) { OutlinedButton(onClick={Toast.makeText(context,"Импорт Excel появится позже",Toast.LENGTH_SHORT).show()},modifier=Modifier.weight(1f),shape=RoundedCornerShape(14.dp)){Text("Импорт Excel")}; OutlinedButton(onClick={Toast.makeText(context,"Экспорт Excel появится позже",Toast.LENGTH_SHORT).show()},modifier=Modifier.weight(1f),shape=RoundedCornerShape(14.dp)){Text("Экспорт Excel")} }
+ Row(Modifier.fillMaxWidth().padding(bottom=10.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) { OutlinedButton(onClick={Toast.makeText(context,"Импорт Excel появится позже",Toast.LENGTH_SHORT).show()},modifier=Modifier.weight(1f),shape=RoundedCornerShape(14.dp)){Text("Импорт Excel")}; OutlinedButton(onClick={exportLauncher.launch("Sklad_${LocalDate.now()}.csv")},modifier=Modifier.weight(1f),shape=RoundedCornerShape(14.dp)){Text("Экспорт Excel")} }
  if(busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical=8.dp))
  if(products.isEmpty()&&!busy) Box(Modifier.fillMaxWidth().padding(40.dp),contentAlignment=Alignment.Center){Column(horizontalAlignment=Alignment.CenterHorizontally){Text("Каталог пуст");Button(onClick={addOpen=true}){Text("Добавить первый товар")}}}
  LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp)){items(products,key={it.id}) { p -> Card(Modifier.fillMaxWidth().animateContentSize().clickable{selected=p},shape=RoundedCornerShape(20.dp),colors=CardDefaults.cardColors(containerColor=Color(0xFFFDFBFF)),elevation=CardDefaults.cardElevation(defaultElevation=2.dp)) { Row(Modifier.padding(14.dp),verticalAlignment=Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(p.name,fontWeight=FontWeight.SemiBold); Text("${p.maker} · ${p.article.ifBlank{"без партномера"}}",style=MaterialTheme.typography.bodySmall); Text(p.boxes.joinToString("  •  ") { "${it.first}: ${it.second}" },style=MaterialTheme.typography.labelSmall) }; Text("${p.total} шт.",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold) } } } }
