@@ -80,3 +80,20 @@ grant execute on function public.move_stock(bigint,text,integer,text) to anon,au
 grant usage on schema public to anon, authenticated;
 grant select on public.products, public.boxes, public.stock_balances, public.stock_movements to anon, authenticated;
 grant usage, select on all sequences in schema public to anon, authenticated;
+-- Shared public photo storage for the stock app.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('stock-photos', 'stock-photos', true, 5242880, array['image/jpeg'])
+on conflict (id) do update set
+  public = true,
+  file_size_limit = 5242880,
+  allowed_mime_types = array['image/jpeg'];
+
+drop policy if exists "public read stock photos" on storage.objects;
+create policy "public read stock photos"
+on storage.objects for select to anon, authenticated
+using (bucket_id = 'stock-photos');
+
+drop policy if exists "app upload stock photos" on storage.objects;
+create policy "app upload stock photos"
+on storage.objects for insert to anon, authenticated
+with check (bucket_id = 'stock-photos');
