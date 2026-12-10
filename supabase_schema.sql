@@ -76,3 +76,7 @@ revoke all on function public.add_stock_product(text,text,text,text,text,text,te
 revoke all on function public.move_stock(bigint,text,integer,text) from public;
 grant execute on function public.add_stock_product(text,text,text,text,text,text,text,text,integer) to anon,authenticated;
 grant execute on function public.move_stock(bigint,text,integer,text) to anon,authenticated;
+-- REST API table privileges: RLS policies alone do not grant SQL privileges.
+grant usage on schema public to anon, authenticated;
+grant select on public.products, public.boxes, public.stock_balances, public.stock_movements to anon, authenticated;
+grant usage, select on all sequences in schema public to anon, authenticated;
