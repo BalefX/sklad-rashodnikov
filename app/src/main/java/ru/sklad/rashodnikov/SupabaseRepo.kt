@@ -9,6 +9,8 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
+import java.io.File
+import android.net.Uri
 
 private const val BASE_URL = "https://fzgqqyzgoubrhwfezxpc.supabase.co"
 private const val PUBLIC_KEY = "sb_publishable_0K4MqgAStWWdmPkCzH7eYw_EjDlPV-L"
