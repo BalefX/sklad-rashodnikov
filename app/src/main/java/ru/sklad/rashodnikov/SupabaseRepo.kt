@@ -38,7 +38,7 @@ class SupabaseRepo {
         }
     }
     suspend fun products(search: String = ""): List<Product> = withContext(Dispatchers.IO) {
-        val q = "select=id,name,model,manufacturer,article,barcode,description,label_photo_path,product_photo_path,boxes(box_name,stock_balances(quantity))&order=name.asc"
+        val q = "select=id,name,model,manufacturer,article,barcode,description,label_photo_path,product_photo_path,boxes(box_name,stock_balances(quantity))&order=barcode.asc.nullslast,article.asc.nullslast,name.asc"
         val filter = if (search.isBlank()) "" else "&or=(name.ilike.*${enc(search)}*,model.ilike.*${enc(search)}*,article.ilike.*${enc(search)}*,barcode.ilike.*${enc(search)}*)"
         val arr = JSONArray(request("products?$q$filter"))
         buildList {
@@ -66,11 +66,11 @@ class SupabaseRepo {
         }
     }
     suspend fun findDuplicate(article: String, barcode: String): Product? = withContext(Dispatchers.IO) {
-        val conditions = mutableListOf<String>()
-        if (article.isNotBlank()) conditions += "article.eq.${enc(article)}"
-        if (barcode.isNotBlank()) conditions += "barcode.eq.${enc(barcode)}"
-        if (conditions.isEmpty()) return@withContext null
-        val rows = JSONArray(request("products?select=id,name,model,manufacturer,article,barcode,description,label_photo_path,product_photo_path,boxes(box_name,stock_balances(quantity))&or=(${conditions.joinToString(",")})&limit=1"))
+        // Barcode is the primary identifier. Part number is used only when no barcode was read.
+        val filter = if (barcode.isNotBlank()) "barcode.eq.${enc(barcode)}"
+                     else if (article.isNotBlank()) "article.eq.${enc(article)}"
+                     else return@withContext null
+        val rows = JSONArray(request("products?select=id,name,model,manufacturer,article,barcode,description,label_photo_path,product_photo_path,boxes(box_name,stock_balances(quantity))&${filter}&limit=1"))
         if (rows.length()==0) null else {
             val p=rows.getJSONObject(0); val b=p.optJSONArray("boxes") ?: JSONArray(); val bs=mutableListOf<Pair<String,Int>>()
             for (i in 0 until b.length()) { val x=b.getJSONObject(i); val a=x.optJSONArray("stock_balances") ?: JSONArray(); var n=0; for(j in 0 until a.length()) n+=a.getJSONObject(j).optInt("quantity"); if(n!=0) bs+=x.optString("box_name") to n }
