@@ -21,7 +21,7 @@ import java.io.FileOutputStream
 @Composable
 fun AddDialog(
     onDismiss: () -> Unit,
-    onSave: (String, String, String, String, String, String, String, String, Int, () -> Unit) -> Unit
+    onSave: (String, String, String, String, String, String, String, String, String, Int, () -> Unit) -> Unit
 ) {
     var name by remember { mutableStateOf("") }
     var model by remember { mutableStateOf("") }
@@ -29,7 +29,9 @@ fun AddDialog(
     var article by remember { mutableStateOf("") }
     var barcode by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
-    var photo by remember { mutableStateOf("") }
+    var labelPhoto by remember { mutableStateOf("") }
+    var productPhoto by remember { mutableStateOf("") }
+    var photoTarget by remember { mutableStateOf("label") }
     var box by remember { mutableStateOf("Короб 1") }
     var quantity by remember { mutableStateOf("1") }
     var saving by remember { mutableStateOf(false) }
@@ -42,8 +44,9 @@ fun AddDialog(
             try {
                 val file = File(context.cacheDir, "stock_photo_${System.currentTimeMillis()}.jpg")
                 FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.JPEG, 88, it) }
-                photo = Uri.fromFile(file).toString()
-                scanMessage = "Фото сделано. Распознаю текст этикетки…"
+                if (photoTarget == "label") labelPhoto = Uri.fromFile(file).toString() else productPhoto = Uri.fromFile(file).toString()
+                scanMessage = if (photoTarget == "label") "Фото этикетки сделано. Распознаю текст…" else "Фото товара сделано."
+                if (photoTarget == "label") {
                 val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
                 recognizer.process(InputImage.fromBitmap(bitmap, 0))
                     .addOnSuccessListener { result ->
@@ -61,6 +64,7 @@ fun AddDialog(
                         scanMessage = "Не удалось распознать текст: " + it.message
                         recognizer.close()
                     }
+                }
             } catch (e: Exception) {
                 scanMessage = "Не удалось сохранить фото: ${e.message}"
             }
