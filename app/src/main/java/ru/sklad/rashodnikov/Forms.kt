@@ -141,7 +141,7 @@ fun AddDialog(
                 onClick = {
                     saving = true
                     onSave(name, "", maker, name.ifBlank { article }, barcode, description, labelPhoto, productPhoto, box) {
-                        name = ""; model = ""; maker = ""; article = ""; barcode = ""; description = ""; labelPhoto = ""; productPhoto = ""; labelPhotoFile = null; productPhotoFile = null
+                        name = ""; model = ""; maker = ""; article = ""; barcode = ""; description = ""; labelPhoto = ""; productPhoto = ""
                         saving = false
                         scanMessage = "Товар сохранён. Можно сканировать следующий."
                     }
