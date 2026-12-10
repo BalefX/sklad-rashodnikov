@@ -143,7 +143,7 @@ class SupabaseRepo {
         val result=request("rpc/add_stock_product_v5","POST",body.toString())
         val response = JSONObject(result)
         val productId = response.getLong("product_id")
-        if (cloudPhotos.isNotEmpty()) addPhotos(productId, photoPaths)
+        if (photoPaths.isNotEmpty()) addPhotos(productId, photoPaths)
         productId
     }
     suspend fun deleteProduct(productId:Long) = withContext(Dispatchers.IO) {
