@@ -136,21 +136,15 @@ class SupabaseRepo {
 
     suspend fun addProduct(name:String, model:String, maker:String, article:String, barcode:String, description:String, photoPaths:List<String>, box:String): Long = withContext(Dispatchers.IO) {
         val cloudPhotos = photoPaths.map { uploadPhoto(it) }.filter { it.isNotBlank() }
-        val body=JSONObject().apply { put("p_name",name); put("p_model",model); put("p_manufacturer",maker); put("p_article",article); put("p_barcode",barcode); put("p_description",description); put("p_box_name",box) }
-        val result=request("rpc/add_stock_product","POST",body.toString())
-        val productId = result.trim().trim('"').toLongOrNull() ?: throw IllegalStateException("Неожиданный ответ: $result")
-        if (cloudPhotos.isNotEmpty()) {
-            val rows = JSONArray()
-            cloudPhotos.forEachIndexed { index, url -> rows.put(JSONObject().put("product_id", productId).put("photo_path", url).put("sort_order", index)) }
-            val uploadRows = Request.Builder().url("$BASE_URL/rest/v1/product_photos")
-                .addHeader("apikey", PUBLIC_KEY).addHeader("Authorization", "Bearer $PUBLIC_KEY")
-                .addHeader("Content-Type", "application/json").addHeader("Prefer", "return=minimal")
-                .post(rows.toString().toRequestBody(JSON_TYPE)).build()
-            client.newCall(uploadRows).execute().use { response ->
-                val bodyText = response.body?.string().orEmpty()
-                if (!response.isSuccessful) throw IllegalStateException("Товар создан, но фотографии не добавлены: HTTP ${response.code}: $bodyText")
-            }
+        val body=JSONObject().apply {
+            put("p_name",name); put("p_model",model); put("p_manufacturer",maker)
+            put("p_article",article); put("p_barcode",barcode.trim())
+            put("p_description",description); put("p_box_name",box)
         }
+        val result=request("rpc/add_stock_product_v5","POST",body.toString())
+        val response = JSONObject(result)
+        val productId = response.getLong("product_id")
+        if (cloudPhotos.isNotEmpty()) addPhotos(productId, photoPaths)
         productId
     }
     suspend fun deleteProduct(productId:Long) = withContext(Dispatchers.IO) {
