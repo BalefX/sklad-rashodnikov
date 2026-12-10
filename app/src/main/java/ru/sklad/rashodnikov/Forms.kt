@@ -58,7 +58,7 @@ fun AddDialog(
                     if (!descriptionLine.isNullOrBlank()) description = descriptionLine
                     barcodeScanner.process(image).addOnSuccessListener { codes ->
                         val value = codes.firstOrNull { !it.rawValue.isNullOrBlank() }?.rawValue.orEmpty()
-                        if (value.isNotBlank()) { barcode = value; if (part.isNullOrBlank()) { article = value; name = value } }
+                        if (value.isNotBlank()) { barcode = value; if (part.isNullOrBlank() && name.isBlank()) name = descriptionLine ?: value }
                         scanMessage = when {
                             !part.isNullOrBlank() && value.isNotBlank() -> "Партномер и штрихкод распознаны. Проверь поля."
                             !part.isNullOrBlank() -> "Партномер распознан. Штрихкод не найден."
@@ -73,7 +73,7 @@ fun AddDialog(
                 }.addOnFailureListener {
                     barcodeScanner.process(image).addOnSuccessListener { codes ->
                         val value = codes.firstOrNull { !it.rawValue.isNullOrBlank() }?.rawValue.orEmpty()
-                        if (value.isNotBlank()) { barcode = value; article = value; name = value }
+                        if (value.isNotBlank()) { barcode = value; if (name.isBlank()) name = value }
                         scanMessage = if (value.isNotBlank()) "Текст не распознан, штрихкод записан как название и партномер." else "Не удалось распознать этикетку."
                         recognizer.close(); barcodeScanner.close()
                     }.addOnFailureListener {
@@ -110,7 +110,8 @@ fun AddDialog(
                     Field("Например, Короб 7", box) { box = it }
                 }
                 item { Text(scanMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary) }
-                item { Field("Название / партномер *", name) { name = it; article = it } }
+                item { Field("Название товара *", name) { name = it } }
+                item { Field("Артикул / партномер", article) { article = it } }
                 item { Field("Производитель", maker) { maker = it } }
                 item { Field("Штрихкод", barcode) { barcode = it } }
                 item {
@@ -140,7 +141,7 @@ fun AddDialog(
                 enabled = !saving && name.isNotBlank() && box.isNotBlank(),
                 onClick = {
                     saving = true
-                    onSave(name, "", maker, name.ifBlank { article }, barcode, description, labelPhoto, productPhoto, box) {
+                    onSave(name, "", maker, article, barcode, description, labelPhoto, productPhoto, box) {
                         name = ""; model = ""; maker = ""; article = ""; barcode = ""; description = ""; labelPhoto = ""; productPhoto = ""
                         saving = false
                         scanMessage = "Товар сохранён. Можно сканировать следующий."
