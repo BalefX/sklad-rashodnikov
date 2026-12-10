@@ -117,6 +117,8 @@ begin
  delete from boxes where product_id=p_product_id;
  delete from products where id=p_product_id;
 end $;
+revoke all on function public.add_stock_product(text,text,text,text,text,text,text,text,text) from public;
+grant execute on function public.add_stock_product(text,text,text,text,text,text,text,text,text) to anon,authenticated;
 revoke all on function public.delete_stock_product(bigint) from public;
 grant execute on function public.delete_stock_product(bigint) to anon,authenticated;
 
