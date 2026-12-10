@@ -53,14 +53,14 @@ class MainActivity : ComponentActivity() {
      try {
        val allProducts = repo.products("")
        val header = listOf("Название", "Партномер", "Описание", "Штрихкод", "Количество всего", "Номер короба и остаток", "Производитель")
-       fun cell(value: String) = "\"" + value.replace("\"", "\"\"").replace("\\r", " ").replace("\\n", " ") + "\""
+       fun cell(value: String) = "\"" + value.replace("\"", "\"\"").replace("\r", " ").replace("\n", " ") + "\""
        val rows = allProducts.map { p ->
          listOf(p.name, p.article, p.description, p.barcode, p.total.toString(),
            p.boxes.joinToString(" | ") { "${it.first}: ${it.second}" }, p.maker)
        }
        val csv = buildString {
-         append(header.joinToString(";") { cell(it) }).append("\\r\\n")
-         rows.forEach { row -> append(row.joinToString(";") { cell(it) }).append("\\r\\n") }
+         append(header.joinToString(";") { cell(it) }).append("\r\n")
+         rows.forEach { row -> append(row.joinToString(";") { cell(it) }).append("\r\n") }
        }
        context.contentResolver.openOutputStream(uri)?.use { out ->
          out.write(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()))
