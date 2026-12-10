@@ -12,6 +12,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import java.io.File
 import java.io.FileOutputStream
 
@@ -40,6 +43,24 @@ fun AddDialog(
                 val file = File(context.cacheDir, "stock_photo_${System.currentTimeMillis()}.jpg")
                 FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.JPEG, 88, it) }
                 photo = Uri.fromFile(file).toString()
+                scanMessage = "Фото сделано. Распознаю текст этикетки…"
+                val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+                recognizer.process(InputImage.fromBitmap(bitmap, 0))
+                    .addOnSuccessListener { result ->
+                        val fullText = result.text.trim()
+                        if (fullText.isNotBlank()) {
+                            description = fullText
+                            if (name.isBlank()) name = fullText.lineSequence().firstOrNull { it.isNotBlank() }?.take(100).orEmpty()
+                            scanMessage = "Этикетка распознана. Проверь название и весь текст ниже."
+                        } else {
+                            scanMessage = "Текст не распознан. Попробуй снять этикетку ближе и ровнее."
+                        }
+                        recognizer.close()
+                    }
+                    .addOnFailureListener {
+                        scanMessage = "Не удалось распознать текст: " + it.message
+                        recognizer.close()
+                    }
             } catch (e: Exception) {
                 scanMessage = "Не удалось сохранить фото: ${e.message}"
             }
@@ -78,7 +99,9 @@ fun AddDialog(
                 item { Field("Производитель", maker) { maker = it } }
                 item { Field("Артикул", article) { article = it } }
                 item { Field("Штрихкод", barcode) { barcode = it } }
-                item { Field("Описание", description) { description = it } }
+                item {
+                    OutlinedTextField(value = description, onValueChange = { description = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Весь текст с этикетки / описание") }, minLines = 3)
+                }
                 item { Field("Количество в этой коробке", quantity) { quantity = it.filter(Char::isDigit) } }
                 item {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
