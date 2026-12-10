@@ -1,9 +1,6 @@
 package ru.sklad.rashodnikov
 
 import android.net.Uri
-import android.content.ContentValues
-import android.provider.MediaStore
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.FileProvider
@@ -14,6 +11,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
@@ -40,41 +38,50 @@ fun AddDialog(
 
     val context = LocalContext.current
     var pendingPhotoFile by remember { mutableStateOf<File?>(null) }
-    var labelPhotoFile by remember { mutableStateOf<File?>(null) }
-    var productPhotoFile by remember { mutableStateOf<File?>(null) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
         val file = pendingPhotoFile
         if (success && file != null && file.exists()) {
             val uri = Uri.fromFile(file).toString()
             if (photoTarget == "label") {
-                labelPhotoFile = file
                 labelPhoto = uri
                 scanMessage = "Фото этикетки сделано. Распознаю текст…"
+                val image = InputImage.fromFilePath(context, Uri.fromFile(file))
                 val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-                recognizer.process(InputImage.fromFilePath(context, Uri.fromFile(file)))
-                    .addOnSuccessListener { result ->
-                        val lines = result.text.lineSequence().map { it.trim().replace(Regex("\\s+"), " ") }.filter { it.isNotBlank() }.toList()
-                        val part = Regex("(?i)\\bP\\s*[-/]?\\s*\\d{5,}\\b").find(result.text)?.value?.replace(Regex("\\s+"), "")
-                            ?: Regex("(?i)\\bP\\d{6,}\\b").find(result.text)?.value
-                        val hasZebra = result.text.contains("ZEBRA", ignoreCase = true)
-                        val descriptionLine = lines.firstOrNull { line ->
-                            line.contains("KIT", true) || line.contains("SENSOR", true) || line.contains("RIBBON", true) || line.contains("ROLLER", true) || line.contains("ASSY", true)
+                val barcodeScanner = BarcodeScanning.getClient()
+                recognizer.process(image).addOnSuccessListener { result ->
+                    val lines = result.text.lineSequence().map { it.trim().replace(Regex("\\s+"), " ") }.filter { it.isNotBlank() }.toList()
+                    val part = Regex("(?i)\\bP\\s*[-/]?\\s*\\d{5,}\\b").find(result.text)?.value?.replace(Regex("\\s+"), "")
+                    val hasZebra = result.text.contains("ZEBRA", true)
+                    val descriptionLine = lines.firstOrNull { it.contains("KIT", true) || it.contains("SENSOR", true) || it.contains("RIBBON", true) || it.contains("ROLLER", true) || it.contains("ASSY", true) }
+                    if (!part.isNullOrBlank()) { article = part.uppercase(); name = part.uppercase() }
+                    if (hasZebra) maker = "Zebra"
+                    if (!descriptionLine.isNullOrBlank()) description = descriptionLine
+                    barcodeScanner.process(image).addOnSuccessListener { codes ->
+                        val value = codes.firstOrNull { !it.rawValue.isNullOrBlank() }?.rawValue.orEmpty()
+                        if (value.isNotBlank()) { barcode = value; if (part.isNullOrBlank()) { article = value; name = value } }
+                        scanMessage = when {
+                            !part.isNullOrBlank() && value.isNotBlank() -> "Партномер и штрихкод распознаны. Проверь поля."
+                            !part.isNullOrBlank() -> "Партномер распознан. Штрихкод не найден."
+                            value.isNotBlank() -> "Партномер не найден. Штрихкод записан как название и партномер."
+                            else -> "Фото сохранено, но код не распознан. Введи его вручную."
                         }
-                        if (!part.isNullOrBlank()) {
-                            article = part.uppercase()
-                            name = part.uppercase()
-                        }
-                        if (hasZebra) maker = "Zebra"
-                        if (!descriptionLine.isNullOrBlank()) description = descriptionLine
-                        scanMessage = if (part != null) "Партномер найден. Проверь описание и штрихкод." else "Фото сохранено, но партномер не распознан. Введи его вручную."
-                        recognizer.close()
+                        recognizer.close(); barcodeScanner.close()
+                    }.addOnFailureListener {
+                        scanMessage = if (part.isNullOrBlank()) "Не удалось считать штрихкод. Введи его вручную." else "Партномер распознан, штрихкод не считан."
+                        recognizer.close(); barcodeScanner.close()
                     }
-                    .addOnFailureListener {
-                        scanMessage = "Фото сохранено, распознать текст не удалось: " + it.message
-                        recognizer.close()
+                }.addOnFailureListener {
+                    barcodeScanner.process(image).addOnSuccessListener { codes ->
+                        val value = codes.firstOrNull { !it.rawValue.isNullOrBlank() }?.rawValue.orEmpty()
+                        if (value.isNotBlank()) { barcode = value; article = value; name = value }
+                        scanMessage = if (value.isNotBlank()) "Текст не распознан, штрихкод записан как название и партномер." else "Не удалось распознать этикетку."
+                        recognizer.close(); barcodeScanner.close()
+                    }.addOnFailureListener {
+                        scanMessage = "Не удалось распознать этикетку. Заполни поля вручную."
+                        recognizer.close(); barcodeScanner.close()
                     }
+                }
             } else {
-                productPhotoFile = file
                 productPhoto = uri
                 scanMessage = "Фото товара сделано."
             }
@@ -115,13 +122,13 @@ fun AddDialog(
                         OutlinedButton(onClick = { takePhoto("label") }, modifier = Modifier.weight(1f), enabled = !saving) { Text("Снять этикетку") }
                         OutlinedButton(onClick = { labelPhoto = ""; labelPhotoFile = null; scanMessage = "Фото этикетки пропущено." }, modifier = Modifier.weight(1f), enabled = !saving) { Text("Пропустить") }
                     }
-                    if (labelPhoto.isNotBlank()) { Text("Этикетка сфотографирована", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary); OutlinedButton(onClick = { savePhotoToGallery(context, labelPhotoFile, "Этикетка") }) { Text("Сохранить фото на телефон") } }
+                    if (labelPhoto.isNotBlank()) Text("Этикетка сфотографирована", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                     Text("Фото товара", style = MaterialTheme.typography.labelLarge)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         OutlinedButton(onClick = { takePhoto("product") }, modifier = Modifier.weight(1f), enabled = !saving) { Text("Снять товар") }
                         OutlinedButton(onClick = { productPhoto = ""; productPhotoFile = null; scanMessage = "Фото товара пропущено." }, modifier = Modifier.weight(1f), enabled = !saving) { Text("Пропустить") }
                     }
-                    if (productPhoto.isNotBlank()) { Text("Фото товара сделано", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary); OutlinedButton(onClick = { savePhotoToGallery(context, productPhotoFile, "Товар") }) { Text("Сохранить фото на телефон") } }
+                    if (productPhoto.isNotBlank()) Text("Фото товара сделано", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                 }
                 item {
                     Text("После сохранения форма очистится, номер коробки останется. Можно сразу сканировать следующий товар.", style = MaterialTheme.typography.bodySmall)
@@ -185,12 +192,3 @@ fun Field(label: String, value: String, onChange: (String) -> Unit) {
     OutlinedTextField(value = value, onValueChange = onChange, modifier = Modifier.fillMaxWidth(), label = { Text(label) }, singleLine = true)
 }
 
-private fun savePhotoToGallery(context: android.content.Context, file: File?, title: String) {
- if (file == null || !file.exists()) { Toast.makeText(context, "Файл фотографии не найден", Toast.LENGTH_SHORT).show(); return }
- try {
-  val values = ContentValues().apply { put(MediaStore.Images.Media.DISPLAY_NAME, "Sklad_" + title + "_" + System.currentTimeMillis() + ".jpg"); put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg"); put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Склад расходников") }
-  val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: throw IllegalStateException("Не удалось создать файл в галерее")
-  context.contentResolver.openOutputStream(uri)?.use { output -> file.inputStream().use { input -> input.copyTo(output) } } ?: throw IllegalStateException("Не удалось записать фотографию")
-  Toast.makeText(context, "Фото сохранено в галерею телефона", Toast.LENGTH_SHORT).show()
- } catch (e: Exception) { Toast.makeText(context, "Не удалось сохранить фото: " + e.message, Toast.LENGTH_LONG).show() }
-}
